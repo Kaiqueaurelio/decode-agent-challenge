@@ -248,12 +248,19 @@ function drawBody(ctx, ch, x, y, h, bob=0){
 const canvas = $("#scene"), ctx = canvas.getContext("2d");
 let VW = 0, VH = 0, DPR = 1;
 function resize(){
-  DPR = Math.min(2, devicePixelRatio || 1);
+  DPR = Math.min(innerWidth<=640?1.5:2, devicePixelRatio || 1);
   VW = innerWidth; VH = innerHeight;
   for (const c of [canvas, confCanvas]){ c.width = VW*DPR; c.height = VH*DPR; }
   ctx.setTransform(DPR,0,0,DPR,0,0); confCtx.setTransform(DPR,0,0,DPR,0,0);
 }
-addEventListener("resize", resize); resize();
+addEventListener("resize", resize);
+addEventListener("orientationchange", ()=>setTimeout(resize,120));
+if (window.visualViewport) visualViewport.addEventListener("resize", resize);
+resize();
+// teclado virtual: campo nome e botões sempre visíveis
+$("#name-input").addEventListener("focus", ()=>{
+  setTimeout(()=>{ $("#name-input").scrollIntoView({block:"center",behavior:"smooth"}); }, 320);
+});
 
 const FLOOR_TEX = ["madeira","carpete","azulejo","madeira","carpete","madeira","carpete"];
 function poly(c, pts, fill){ c.fillStyle = fill; c.beginPath(); pts.forEach((p,i)=> i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1])); c.closePath(); c.fill(); }
@@ -797,8 +804,13 @@ function positionFloorLabels(G){
   $$("#floor-labels .floor-label").forEach(el=>{
     const f=+el.dataset.floor, info=(S.hubFloors||[]).find(h=>h.f===f);
     if(!info) return;
-    const lx=Math.round(info.labelX ?? (G?G.labelX:0))+"px";
-    const ly=Math.round(info.cy)+"px";
+    // nunca cortada na borda: a etiqueta inteira fica dentro da tela
+    const w=el.offsetWidth||120;
+    // paisagem baixa: etiquetas alternam em duas colunas para não sobrepor
+    const stagger=(innerHeight<500 && f%2===1)? -Math.min(150,w*0.72) : 0;
+    const rawX=(info.labelX ?? (G?G.labelX:0)) + stagger;
+    const lx=Math.round(Math.max(w+6, Math.min(innerWidth-6, rawX)))+"px";
+    const ly=Math.round(Math.max(86, Math.min(innerHeight-96, info.cy)))+"px";
     if (el.style.left!==lx) el.style.left=lx;
     if (el.style.top!==ly) el.style.top=ly;
   });

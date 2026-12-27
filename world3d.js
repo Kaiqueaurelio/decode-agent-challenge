@@ -899,9 +899,13 @@ function init() {
 
   // ---------- câmera / projeção ----------
   function resize() {
+    renderer.setPixelRatio(Math.min(innerWidth <= 640 ? 1.35 : 1.6, devicePixelRatio || 1));
     renderer.setSize(innerWidth, innerHeight);
   }
-  addEventListener("resize", resize); resize();
+  addEventListener("resize", resize);
+  addEventListener("orientationchange", () => setTimeout(resize, 120));
+  if (window.visualViewport) visualViewport.addEventListener("resize", resize);
+  resize();
   const projV = new THREE.Vector3();
   function project(v) {
     projV.copy(v).project(camera);
@@ -913,16 +917,18 @@ function init() {
     if (S.view === "floor") {
       const panel = !!G.challenge;
       // sala centrada (~65% da largura no desktop); com painel, desloca um pouco
-      target = new THREE.Vector3(mobile ? 0 : (panel ? 1.9 : 0), mobile ? (panel ? -4.6 : 0.4) : 1.85, 0);
-      halfH = mobile ? Math.max(19.2, 9.2 / aspect) : Math.max(8.6, 15.5 / aspect);
-      if (mobile && panel) halfH = Math.max(20.4, 9.8 / aspect);
+      target = new THREE.Vector3(mobile ? 0 : (panel ? 1.9 : 0), mobile ? (panel ? -4.6 : 1.7) : 1.85, 0);
+      halfH = mobile ? Math.max(17.6, 8.9 / aspect) : Math.max(8.6, 15.5 / aspect);
+      if (mobile && panel) halfH = Math.max(19.6, 9.6 / aspect);
+      if (innerHeight < 500) { target.y = panel ? -2.4 : 1.2; halfH = Math.max(10.5, 8.9 / aspect); }
     } else if (S.view === "splash" && !mobile) {
       // prédio à direita, letreiro DECODE inteiro com respiro, céu dominando
       target = new THREE.Vector3(-4.4, 9.0, 0); halfH = Math.max(13.3, 19.5 / aspect);
     } else {
       // hub: prédio ~85% da altura, centrado levemente à direita (etiquetas à esquerda)
-      target = new THREE.Vector3(mobile ? -4.7 : -2.1, mobile ? 8.4 : 9.0, 0);
-      halfH = mobile ? Math.max(21.6, 10.3 / aspect) : Math.max(13.1, 19 / aspect);
+      target = new THREE.Vector3(mobile ? -3.8 : -2.1, mobile ? 8.4 : 9.0, 0);
+      halfH = mobile ? Math.max(20.8, 10.1 / aspect) : Math.max(13.1, 19 / aspect);
+      if (innerHeight < 500) { target.set(-2.6, 8.7, 0); halfH = Math.max(15.2, 10.1 / aspect); }
     }
     camGoal.target.copy(target); camGoal.halfH = halfH * zoomMul;
     // transição suave de ~300–450 ms
@@ -1101,7 +1107,7 @@ function init() {
         }
         return roomDyn.objPos[src - 3];
       };
-      const markerBase = 28 * (2 * camera.top) / Math.max(1, innerHeight); // ~28px na tela
+      const markerBase = (innerWidth <= 640 ? 38 : 28) * (2 * camera.top) / Math.max(1, innerHeight); // ~38px no celular
       roomDyn.markers.forEach((m, src) => {
         m.visible = investigating && !collected.has(src);
         if (!m.visible) return;
