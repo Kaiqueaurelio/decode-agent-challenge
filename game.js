@@ -18,7 +18,7 @@ const S = {
   floor:0,
   challenge:null,         // sessão do desafio aberto
   presenter:{ on:false, fromSplash:false, noPoints:true, evolved:false, points:0, done:new Set(), progress:{}, archViewed:new Set(), expanded:new Set([0]) },
-  pendingMission:null, pendingFinal:false,
+  pendingMission:null, pendingFinal:false, ambient:null, hubFloors:[], roomHits:[],
   player:{ u:.5, v:.86, tu:.5, tv:.86, moving:false, bob:0, onArrive:null },
   time:0,
 };
@@ -37,6 +37,53 @@ function rankOf(points){
   return { name:cur[1], floor:cur[0], next: next ? { at:next[0], name:next[1] } : null };
 }
 const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+
+// ---------- ícones de linha (SVG inline, zero emoji na UI) ----------
+const ICON_PATHS = {
+  star:'<path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z"/>',
+  monitor:'<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M9 20h6M12 16v4"/>',
+  gear:'<circle cx="12" cy="12" r="3.2"/><path d="M12 2.8v3M12 18.2v3M2.8 12h3M18.2 12h3M5.5 5.5l2.1 2.1M16.4 16.4l2.1 2.1M18.5 5.5l-2.1 2.1M7.6 16.4l-2.1 2.1"/>',
+  search:'<circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/>',
+  check:'<path d="M4.5 12.5l5 5L19.5 7"/>',
+  lock:'<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/>',
+  chat:'<path d="M4 5.5h16v10H9l-5 4z"/>',
+  compass:'<circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2 5-5 2 2-5z"/>',
+  book:'<path d="M5 4h13a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H5z"/><path d="M5 4v16M9 8h6M9 12h6"/>',
+  bot:'<rect x="4.5" y="8" width="15" height="10.5" rx="2.5"/><path d="M12 8V4.5M12 4.5h.01"/><circle cx="9" cy="13" r=".6" fill="currentColor"/><circle cx="15" cy="13" r=".6" fill="currentColor"/><path d="M9.5 16.2h5"/>',
+  doc:'<path d="M7 3.5h7L19 8.5v12H7z"/><path d="M14 3.5v5h5M10 13h6M10 16.5h6"/>',
+  bolt:'<path d="M13 2.5L4.5 13.5H11L9.8 21.5 18.5 10H12z"/>',
+  shield:'<path d="M12 3l7.5 2.8v6c0 4.6-3.2 7.6-7.5 9.2-4.3-1.6-7.5-4.6-7.5-9.2v-6z"/><path d="M9 11.8l2.2 2.2 3.8-4"/>',
+  layers:'<path d="M12 3.5L21 8l-9 4.5L3 8z"/><path d="M3.5 12.5L12 16.7l8.5-4.2M3.5 16.5L12 20.7l8.5-4.2"/>',
+};
+const icon = (name, cls="ic") =>
+  `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name]||""}</svg>`;
+const medalSVG = (size=44) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 4l7 12 7-12M14 4h7M27 4h7"/><circle cx="24" cy="31" r="13"/><path d="M24 23.5l2.3 4.7 5.2.8-3.8 3.6.9 5.1-4.6-2.4-4.6 2.4.9-5.1-3.8-3.6 5.2-.8z"/></svg>`;
+const trophySVG = (size=76) =>
+  `<svg width="${size}" height="${size}" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 5h20v9a10 10 0 0 1-20 0z"/><path d="M14 8H8a6 6 0 0 0 6.5 7M34 8h6a6 6 0 0 1-6.5 7"/><path d="M24 24v7M17 40h14M20 31h8l1.5 9h-11z"/><path d="M24 9.5l1.7 3.4 3.8.6-2.7 2.6.6 3.8-3.4-1.8-3.4 1.8.6-3.8-2.7-2.6 3.8-.6z"/></svg>`;
+
+// NPCs comuns por andar (nossos nomes, de outros departamentos) + dono sugerido
+const AMBIENT = [
+  [{name:"Bia",role:"Recursos Humanos",owner:0,line:"Vim trocar minha senha de novo. Quem resolve essas filas é o Ivo — fala com ele."},
+   {name:"Diego",role:"Comercial",owner:1,line:"Estou esperando um notebook novo há dias. A Sara é quem destrava as solicitações por aqui."}],
+  [{name:"Sara",role:"Tecnologia da Informação",owner:0,line:"Passei para perguntar das férias. Dúvida de política interna, quem responde é a Bia."},
+   {name:"Nina",role:"Marketing",owner:1,line:"Comecei semana passada e ainda estou me achando. O Rafa cuida da chegada de quem entra."}],
+  [{name:"Paula",role:"Comercial",owner:0,line:"Vim conferir um reembolso. O Otto é quem enxerga o orçamento inteiro da empresa."},
+   {name:"Gabi",role:"Marketing",owner:2,line:"Estou esperando o fechamento do mês. O André, da tesouraria, vive essa correria."}],
+  [{name:"Camila",role:"Recursos Humanos",owner:0,line:"Passei para ver a campanha nova. Quem toca as campanhas é o Léo."},
+   {name:"Igor",role:"Comercial",owner:1,line:"Quero saber se a campanha está trazendo cliente. A Nina acompanha os números de perto."}],
+  [{name:"Léo",role:"Marketing",owner:0,line:"Vim alinhar uma proposta. Arquitetura de solução é com o Téo."},
+   {name:"André",role:"Financeiro",owner:1,line:"Passei para ver uma demonstração. Quem prepara as demos é a Maya."}],
+  [{name:"Maya",role:"Pré-vendas",owner:0,line:"Vim ajudar numa reunião de vendas. Quem conduz é o Diego."},
+   {name:"Lina",role:"Financeiro",owner:2,line:"Estou cobrando um retorno de proposta. Negociação é com o Igor."}],
+  [{name:"Téo",role:"Pré-vendas",owner:0,line:"Subi para apresentar um estudo. Quem puxa inovação aqui é a Ella Ribeiro."},
+   {name:"Otto",role:"Financeiro",owner:2,line:"Vim trazer o fechamento para o Kaique. Ele quer o mapa de riscos na mesa."}],
+];
+function ambientCharacter(a){
+  for (let f=0;f<7;f++){ const i=FLOORS[f].npcs.findIndex(n=>n.name===a.name);
+    if (i>=0) return npcCharacter(f,i); }
+  return CHARACTERS.find(c=>c.name===a.name) || CHARACTERS[0];
+}
 
 // ---------- som (WebAudio, opcional) ----------
 let audioCtx = null;
@@ -289,12 +336,21 @@ function sofaUnit(c,x,y,s,accent){
 // geometria do prédio em corte
 function buildingGeom(){
   const mobile = VW <= 640;
-  const top = mobile? 148 : 104, bottom = VH - (mobile? 118 : 96);
-  const fh = Math.max(52,(bottom-top)/7);
-  const Wf = mobile? Math.min(188, VW*.482) : Math.min(430, VW*.40);
+  const splash = S.view==="splash";
+  const top = mobile? (splash? VH*.36 : 150) : 104, bottom = VH - (mobile? 104 : 108);
+  const fh = Math.max(48,(bottom-top)/7);
+  let Wf, x0;
+  if (mobile){
+    Wf = Math.min(196, VW*.485);
+    x0 = VW - 10 - Wf - Wf*.24;
+  } else {
+    const labelSpace = (S.presenter.on? 560 : 252);
+    Wf = Math.min(440, Math.max(230,(VW-labelSpace-56)/1.24));
+    if (splash) Wf = Math.min(Wf, (VW*.46)/1.24);
+    x0 = VW - 36 - Wf - Wf*.24;
+  }
   const dx = Wf*.24, dy = -fh*.34;
-  const x0 = mobile? 10 : Math.max(40, VW*.16);
-  return { mobile, top, bottom, fh, Wf, dx, dy, x0, labelX: x0+Wf+dx+16 };
+  return { mobile, top, bottom, fh, Wf, dx, dy, x0, labelX: x0 - (mobile?10:16) };
 }
 let clouds = Array.from({length:6},(_,i)=>({x:(i*197)%1000/1000,y:.04+(i%3)*.07,s:.7+(i%3)*.35,v:.004+(i%3)*.002}));
 let cars = Array.from({length:4},(_,i)=>({x:(i*.31)%1, lane:i%2, v:.05+(i%3)*.02, color:["#c65d5d","#4a7fa5","#e8c766","#7a9e7e"][i]}));
@@ -304,52 +360,31 @@ function drawSkyAndStreet(c, groundY){
   const g = c.createLinearGradient(0,0,0,VH);
   g.addColorStop(0,"#5fb8c9"); g.addColorStop(.45,"#9fdcec"); g.addColorStop(1,"#dff3e4");
   c.fillStyle=g; c.fillRect(0,0,VW,VH);
-  // sol
   c.fillStyle="#fff3b0"; c.beginPath(); c.arc(VW-64,66,30,0,7); c.fill();
   c.fillStyle="rgba(255,243,176,.4)"; c.beginPath(); c.arc(VW-64,66,44,0,7); c.fill();
-  // nuvens fofas
   for (const cl of clouds){
     if (!reduced()) cl.x = (cl.x + cl.v/60) % 1.25;
     const x = cl.x*VW - VW*.12, y = cl.y*VH, s = cl.s;
     c.fillStyle="rgba(255,255,255,.92)";
     for (const [ox,oy,r] of [[0,0,26],[24,4,20],[-24,5,19],[8,-11,20]]){ c.beginPath(); c.arc(x+ox*s,y+oy*s,r*s,0,7); c.fill(); }
   }
-  // grama + calçada + rua
-  c.fillStyle="#8fce8f"; c.fillRect(0,groundY,VW,VH-groundY);
-  c.fillStyle="#7cc47f"; for(let i=0;i<40;i++){ c.fillRect((i*97)%VW, groundY+8+(i*37)%26, 14,3); }
-  const walkY = VH-64;
-  c.fillStyle="#d8dee4"; c.fillRect(0,walkY,VW,20);
-  c.strokeStyle="rgba(120,135,150,.5)"; c.lineWidth=1.5;
-  for(let x=0;x<VW;x+=54){ c.beginPath(); c.moveTo(x,walkY); c.lineTo(x-8,walkY+20); c.stroke(); }
-  c.fillStyle="#4a5560"; c.fillRect(0,VH-44,VW,44);
-  c.fillStyle="#f5d76e"; for(let x=8;x<VW;x+=64) c.fillRect(x,VH-24,34,4.5);
-  // árvores e postes
-  for (const tx of [VW*.06, VW*.93]){ if (VW<=640 && tx>VW*.5) continue;
-    c.fillStyle="#7a5230"; c.fillRect(tx-3.5,groundY-34,7,38);
-    c.fillStyle="#3d9970"; for(const [ox,oy,r] of [[0,-58,27],[-19,-42,19],[19,-42,19]]){ c.beginPath(); c.arc(tx+ox,groundY+oy,r,0,7); c.fill(); }
-    c.fillStyle="#57b585"; c.beginPath(); c.arc(tx-8,groundY-66,15,0,7); c.fill();
-  }
-  for (const px of [VW*.30, VW*.72]){ if (VW<=640) continue;
-    c.strokeStyle="#3a4a5a"; c.lineWidth=4; c.beginPath(); c.moveTo(px,walkY+16); c.lineTo(px,walkY-64); c.lineTo(px+20,walkY-64); c.stroke();
-    c.fillStyle="#ffe9a8"; c.beginPath(); c.arc(px+23,walkY-61,6,0,7); c.fill();
-  }
-  // pessoas na calçada
-  for (const w of walkers){
-    if (!reduced()){ w.x += w.v/60; if (w.x>1.06) w.x=-.06; if (w.x<-.06) w.x=1.06; }
-    drawBody(c, w.ch, w.x*VW, walkY+17, 40, reduced()?0:S.time*2+w.x*9);
-  }
-  // carros
-  for (const car of cars){
-    if (!reduced()){ car.x += (car.lane? -car.v:car.v)/60; if (car.x>1.25) car.x=-.25; if (car.x<-.25) car.x=1.25; }
-    const x=car.x*VW, y=car.lane? VH-38 : VH-17, dir=car.lane?-1:1;
-    c.save(); c.translate(x,y); c.scale(dir,1);
-    c.fillStyle="rgba(0,0,0,.22)"; c.beginPath(); c.ellipse(0,3,40,5,0,0,7); c.fill();
-    rr(c,-40,-17,80,16,7,car.color); rr(c,-24,-29,46,15,7,shade(car.color,1.12));
-    rr(c,-20,-27,17,11,3,"#cfeaf5"); rr(c,1,-27,17,11,3,"#cfeaf5");
-    c.fillStyle="#ffe9a8"; c.beginPath(); c.arc(38,-10,3.6,0,7); c.fill();
-    c.fillStyle="#222"; for(const wx of [-25,25]){ c.beginPath(); c.arc(wx,-1,8,0,7); c.fill();
-      c.fillStyle="#cfd8e0"; c.beginPath(); c.arc(wx,-1,3.6,0,7); c.fill(); c.fillStyle="#222"; }
-    c.restore();
+  // água ao redor da ilha
+  const waterY = groundY + 4;
+  const wg = c.createLinearGradient(0,waterY,0,VH);
+  wg.addColorStop(0,"#3fa7c4"); wg.addColorStop(1,"#2b7ea6");
+  c.fillStyle=wg; c.fillRect(0,waterY,VW,VH-waterY);
+  c.strokeStyle="rgba(255,255,255,.4)"; c.lineWidth=2; c.lineCap="round";
+  for (let i=0;i<26;i++){ const x=(i*137)%VW, y=waterY+12+(i*41)%Math.max(20,VH-waterY-18);
+    c.beginPath(); c.moveTo(x,y); c.lineTo(x+22+(i%3)*9,y); c.stroke(); }
+  // ilha: areia + grama sob o prédio
+  const G = buildingGeom(), cx = G.x0 + G.Wf/2 + G.dx/2;
+  c.fillStyle="#f2dfae"; c.beginPath(); c.ellipse(cx,groundY+16,G.Wf*.78,30,0,0,7); c.fill();
+  c.fillStyle="#8fce8f"; c.beginPath(); c.ellipse(cx,groundY+9,G.Wf*.72,25,0,0,7); c.fill();
+  c.fillStyle="#7cc47f"; for(let i=0;i<22;i++){ c.fillRect(cx-G.Wf*.62+(i*53)%(G.Wf*1.24), groundY+2+(i*29)%16, 13,3); }
+  for (const tx of [cx-G.Wf*.66, cx+G.Wf*.68]){
+    c.fillStyle="#7a5230"; c.fillRect(tx-3.5,groundY-30,7,36);
+    c.fillStyle="#3d9970"; for(const [ox,oy,r] of [[0,-54,25],[-18,-39,17],[18,-39,17]]){ c.beginPath(); c.arc(tx+ox,groundY+oy,r,0,7); c.fill(); }
+    c.fillStyle="#57b585"; c.beginPath(); c.arc(tx-8,groundY-61,14,0,7); c.fill();
   }
 }
 
@@ -396,11 +431,7 @@ function drawBuilding(c){
     p=at(.52,.70); deskUnit(c,p[0],p[1],ms*.85,fl.color, f%2===0);
     p=at(.88,.55); plant(c,p[0],p[1],ms*.95);
     for (let i=0;i<3;i++){ const q=at(.30+i*.24,.30+((i+f)%2)*.14);
-      drawBody(c, npcCharacter(f,i), q[0], q[1], G.fh*.60, 0);
-      if (!effDone(f*3+i)){ const pulse = reduced()?1:1+Math.sin(S.time*4+i)*.13;
-        c.fillStyle="#e8c766"; c.beginPath(); c.arc(q[0]+11*ms,q[1]-G.fh*.60-4,8.5*ms*pulse,0,7); c.fill();
-        c.fillStyle="#10233d"; c.font=`900 ${12*ms*pulse}px ${getComputedStyle(document.body).fontFamily}`;
-        c.textAlign="center"; c.textBaseline="middle"; c.fillText("!",q[0]+11*ms,q[1]-G.fh*.60-3.5); }
+      drawBody(c, npcCharacter(f,i), q[0], q[1], G.fh*.50, 0);
     }
     // vidro frontal: concluído ganha vidro moderno; evoluído, fachada de vidro
     if (done || evolved){
@@ -425,7 +456,7 @@ function drawBuilding(c){
     else if (doneN>0){ c.fillStyle="rgba(13,30,51,.85)"; c.beginPath(); c.arc(FR[0]-15,yTop+15,12,0,7); c.fill();
       c.fillStyle="#e8c766"; c.font="900 11px sans-serif"; c.textAlign="center"; c.textBaseline="middle";
       c.fillText(doneN+"/3",FR[0]-15,yTop+15.5); }
-    S.hubFloors.push({f, x:FL[0], y:yTop, w:G.Wf+G.dx, h:G.fh, cy:(yTop+yBase)/2});
+    S.hubFloors.push({f, x:FL[0], y:yTop, w:G.Wf+G.dx, h:G.fh, cy:(yTop+yBase)/2, labelX:G.labelX});
   }
   // telhado: laje, letreiro, caixa d'água / terraço evoluído
   const yRoof = G.bottom - 7*G.fh, FL=[G.x0,yRoof], FR=[G.x0+G.Wf,yRoof], BR=[G.x0+G.Wf+G.dx,yRoof+G.dy], BL=[G.x0+G.dx,yRoof+G.dy];
@@ -471,45 +502,68 @@ function drawBuilding(c){
 
 // ---------- sala do andar (iso mobiliada) ----------
 const NPC_POS = [{u:.24,v:.74},{u:.52,v:.80},{u:.80,v:.74}];
+const AMBIENT_POS = [{u:.37,v:.52},{u:.67,v:.47}];
 const OBJ_POS = [{u:.16,v:.34},{u:.50,v:.26},{u:.84,v:.34}];
 function roomGeom(){
   const mobile = VW<=640, panelOpen = !!S.challenge;
   const presenterOpen = S.presenter.on && !mobile;
-  const availW = presenterOpen? VW-330 : VW;
-  const left = presenterOpen? 330 : 0;
-  let W = Math.min(availW*.94, mobile? VW*.96 : 880);
-  let cx = left + availW/2 - (panelOpen && !mobile? 215:0);
-  let cy, depth;
-  if (mobile){ depth = panelOpen? VH*.15 : VH*.27; cy = panelOpen? VH*.335 : VH*.64; }
-  else { depth = VH*.30; cy = VH*.60; }
+  const availW = presenterOpen? VW-314 : VW;
+  const left = presenterOpen? 314 : 0;
+  let W = Math.min(availW*.92, mobile? VW*.96 : 860);
+  let cx = left + availW/2;
+  if (panelOpen && S.challenge.phase==="investigar" && !mobile) cx -= VW>1180? 150 : 60;
+  let cy, depth, wallH;
+  if (mobile){
+    depth = panelOpen? VH*.13 : VH*.26; cy = panelOpen? VH*.32 : VH*.63;
+    wallH = panelOpen? VH*.16 : VH*.26;
+  } else if (panelOpen && ["conversar","investigar"].includes(S.challenge.phase)){
+    depth = VH*.23; cy = VH*.52; wallH = VH*.30;
+  } else { depth = VH*.29; cy = VH*.61; wallH = VH*.34; }
   const FL=[cx-W/2,cy], FR=[cx+W/2,cy], dx=W*.16, dy=-depth;
   const BL=[FL[0]+dx,cy+dy], BR=[FR[0]+dx,cy+dy];
-  const wallH = mobile? (panelOpen? VH*.17:VH*.27) : VH*.34;
   return {mobile,FL,FR,BL,BR,wallH,W,cx,cy};
 }
 const roomPoint=(G,u,v)=>[G.FL[0]+u*(G.FR[0]-G.FL[0])+v*(G.BL[0]-G.FL[0]), G.FL[1]+v*(G.BL[1]-G.FL[1])];
 
+function drawMarker(c,x,y,s,hint){
+  const bounce = reduced()?0:Math.sin(S.time*3.4)*3*s;
+  const yy=y+bounce;
+  if (hint && !reduced()){
+    const r=(19+Math.sin(S.time*4.5)*3.5)*s;
+    c.strokeStyle="rgba(46,127,217,.75)"; c.lineWidth=3*s;
+    c.beginPath(); c.arc(x,yy,r,0,7); c.stroke();
+  }
+  c.fillStyle="rgba(16,35,61,.2)"; c.beginPath(); c.ellipse(x,yy+15*s,10*s,3.4*s,0,0,7); c.fill();
+  c.fillStyle="#2e7fd9"; c.beginPath(); c.arc(x,yy,14.5*s,0,7); c.fill();
+  c.strokeStyle="#ffffff"; c.lineWidth=2.6*s; c.stroke();
+  // lupa desenhada
+  c.strokeStyle="#ffffff"; c.lineWidth=2.7*s; c.lineCap="round";
+  c.beginPath(); c.arc(x-2.4*s,yy-2.4*s,5.4*s,0,7); c.stroke();
+  c.beginPath(); c.moveTo(x+1.8*s,yy+1.8*s); c.lineTo(x+6.4*s,yy+6.4*s); c.stroke();
+}
 function drawRoom(c){
   const f=S.floor, fl=FLOORS[f], G=roomGeom();
-  drawSkyAndStreet(c, G.FL[1]+30);
-  // sombra da sala
-  c.fillStyle="rgba(20,50,40,.18)"; c.beginPath(); c.ellipse(G.cx+G.W*.08,G.FL[1]+34,G.W*.56,26,0,0,7); c.fill();
+  // fundo pastel do departamento
+  const bg=c.createLinearGradient(0,0,0,VH);
+  bg.addColorStop(0,shade(fl.floor,1.13)); bg.addColorStop(.6,shade(fl.floor,1.05)); bg.addColorStop(1,"#fdfdf6");
+  c.fillStyle=bg; c.fillRect(0,0,VW,VH);
+  c.fillStyle=fl.color;
+  for (const [ox,oy,r,a] of [[.08,.16,90,.10],[.94,.12,120,.09],[.86,.82,150,.08],[.05,.86,110,.08]]){
+    c.save(); c.globalAlpha=a; c.beginPath(); c.arc(VW*ox,VH*oy,r,0,7); c.fill(); c.restore();
+  }
+  c.fillStyle="rgba(20,50,40,.14)"; c.beginPath(); c.ellipse(G.cx+G.W*.08,G.FL[1]+34,G.W*.56,26,0,0,7); c.fill();
   const {FL,FR,BL,BR,wallH}=G;
-  // parede de fundos
-  poly(c,[BL,BR,[BR[0],BR[1]-wallH],[BL[0],BL[1]-wallH]],shade(fl.floor,1.08));
+  // parede de fundos pastel
+  poly(c,[BL,BR,[BR[0],BR[1]-wallH],[BL[0],BL[1]-wallH]],shade(fl.floor,1.10));
   c.save(); c.beginPath(); c.rect(BL[0],BL[1]-wallH,BR[0]-BL[0],wallH); c.clip();
-  c.fillStyle=shade(fl.floor,.82); c.fillRect(BL[0],BL[1]-wallH*.30,BR[0]-BL[0],wallH*.30);
-  c.fillStyle="rgba(255,255,255,.35)"; for(let i=0;i<16;i++) c.fillRect(BL[0]+10+i*(BR[0]-BL[0])/16,BL[1]-wallH*.30,2.5,wallH*.30);
-  c.fillStyle=fl.color; c.fillRect(BL[0],BL[1]-wallH+wallH*.08,BR[0]-BL[0],Math.max(5,wallH*.055));
+  c.fillStyle=shade(fl.floor,.88); c.fillRect(BL[0],BL[1]-wallH*.28,BR[0]-BL[0],wallH*.28);
+  c.fillStyle=fl.color; c.fillRect(BL[0],BL[1]-wallH+wallH*.07,BR[0]-BL[0],Math.max(5,wallH*.05));
   windowPane(c,BL[0]+(BR[0]-BL[0])*.66,BL[1]-wallH*.78,(BR[0]-BL[0])*.13,wallH*.44,effDone(f*3));
   windowPane(c,BL[0]+(BR[0]-BL[0])*.82,BL[1]-wallH*.78,(BR[0]-BL[0])*.13,wallH*.44,effDone(f*3+1));
-  // quadro do departamento
   const bw=(BR[0]-BL[0])*.30, bh=wallH*.46, bx=BL[0]+(BR[0]-BL[0])*.05, by=BL[1]-wallH*.80;
   rr(c,bx,by,bw,bh,6,"#ffffff"); c.strokeStyle=fl.color; c.lineWidth=4; c.strokeRect(bx,by,bw,bh);
-  c.fillStyle=fl.dark; c.font=`900 ${Math.max(13,bh*.20)}px ${getComputedStyle(document.body).fontFamily}`;
-  c.textAlign="left"; c.textBaseline="middle"; c.fillText(fl.name.toUpperCase(),bx+12,by+bh*.24);
-  c.fillStyle="#9db4c6"; c.fillRect(bx+12,by+bh*.44,bw*.72,5); c.fillRect(bx+12,by+bh*.62,bw*.55,5); c.fillRect(bx+12,by+bh*.80,bw*.64,5);
-  // relógio
+  c.fillStyle=fl.color; c.fillRect(bx+13,by+bh*.20,bw*.52,7);
+  c.fillStyle="#b9c9d6"; c.fillRect(bx+13,by+bh*.44,bw*.72,5); c.fillRect(bx+13,by+bh*.62,bw*.55,5); c.fillRect(bx+13,by+bh*.80,bw*.64,5);
   const clockX=BL[0]+(BR[0]-BL[0])*.50, clockY=BL[1]-wallH*.68;
   c.fillStyle="#fff"; c.beginPath(); c.arc(clockX,clockY,wallH*.11,0,7); c.fill();
   c.strokeStyle=fl.dark; c.lineWidth=3.5; c.stroke();
@@ -518,71 +572,79 @@ function drawRoom(c){
   c.beginPath(); c.moveTo(clockX,clockY); c.lineTo(clockX+wallH*.055,clockY+wallH*.02); c.stroke();
   c.restore();
   // parede lateral
-  poly(c,[FL,BL,[BL[0],BL[1]-wallH],[FL[0],FL[1]-wallH]],shade(fl.floor,.76));
+  poly(c,[FL,BL,[BL[0],BL[1]-wallH],[FL[0],FL[1]-wallH]],shade(fl.floor,.92));
   c.save(); c.beginPath(); [FL,BL,[BL[0],BL[1]-wallH],[FL[0],FL[1]-wallH]].forEach((p,i)=> i?c.lineTo(p[0],p[1]):c.moveTo(p[0],p[1])); c.closePath(); c.clip();
-  c.fillStyle=fl.dark; c.fillRect(FL[0],FL[1]-wallH+wallH*.08,(BL[0]-FL[0])+10,Math.max(5,wallH*.055));
+  c.fillStyle=fl.dark; c.fillRect(FL[0],FL[1]-wallH+wallH*.07,(BL[0]-FL[0])+10,Math.max(5,wallH*.05));
   windowPane(c,FL[0]+(BL[0]-FL[0])*.30,FL[1]-wallH*.76,(BL[0]-FL[0])*.42,wallH*.42,effDone(f*3+2));
   c.restore();
-  // piso + tapete
   texturedFloor(c,FL,FR,BR,BL,fl.floor,FLOOR_TEX[f]);
   const rugC=roomPoint(G,.52,.42);
-  c.fillStyle=shade(fl.color,1.25); c.beginPath(); c.ellipse(rugC[0],rugC[1],G.W*.20,G.W*.055,0,0,7); c.fill();
-  c.strokeStyle="rgba(255,255,255,.6)"; c.lineWidth=3; c.beginPath(); c.ellipse(rugC[0],rugC[1],G.W*.17,G.W*.044,0,0,7); c.stroke();
-  // laje frontal
+  c.fillStyle=shade(fl.color,1.3); c.beginPath(); c.ellipse(rugC[0],rugC[1],G.W*.20,G.W*.055,0,0,7); c.fill();
+  c.strokeStyle="rgba(255,255,255,.65)"; c.lineWidth=3; c.beginPath(); c.ellipse(rugC[0],rugC[1],G.W*.17,G.W*.044,0,0,7); c.stroke();
   const th=16;
   poly(c,[FL,FR,[FR[0],FR[1]+th],[FL[0],FL[1]+th]],shade(fl.dark,1.05));
   poly(c,[FR,BR,[BR[0],BR[1]+th],[FR[0],FR[1]+th]],shade(fl.dark,.8));
   c.fillStyle=fl.color; c.fillRect(FL[0],FL[1],FR[0]-FL[0],4);
-  // entidades ordenadas por profundidade
-  const s = (G.mobile? .98 : Math.min(1.25, G.W/720)) * (G.mobile&&S.challenge? .70:1);
+
+  const investigating = !!(S.challenge && S.challenge.phase==="investigar");
+  const clues = investigating? challengeProgress(S.challenge.idx).clues : [];
+  const hintSrc = investigating? S.challenge.hintSrc : null;
+  const s = (G.mobile? .95 : Math.min(1.2, G.W/720)) * (G.mobile&&S.challenge? .72:1);
   const entities=[];
-  // móveis de fundo
-  let p=roomPoint(G,.10,.88); entities.push({v:.88,draw:()=>shelfUnit(c,p[0],p[1],s*1.05,fl.color)});
-  p=roomPoint(G,.93,.86); entities.push({v:.86,draw:()=>plant(c,p[0],p[1],s*1.5)});
-  p=roomPoint(G,.52,.92); entities.push({v:.92,draw:()=>deskUnit(c,p[0],p[1],s*1.15,fl.color)});
-  // objetos investigáveis do desafio aberto (ou do 1º não concluído do andar)
-  const focusIdx = S.challenge? S.challenge.idx : (f*3 + [0,1,2].find(i=>!effDone(f*3+i)) ?? f*3);
-  const focus = CHALLENGES[focusIdx];
+  let p=roomPoint(G,.10,.88); entities.push({v:.88,draw:()=>shelfUnit(c,p[0],p[1],s*1.0,fl.color)});
+  p=roomPoint(G,.93,.86); entities.push({v:.86,draw:()=>plant(c,p[0],p[1],s*1.45)});
+  p=roomPoint(G,.52,.92); entities.push({v:.92,draw:()=>deskUnit(c,p[0],p[1],s*1.1,fl.color)});
   S.roomHits=[];
+  // objetos investigáveis (sem etiqueta de texto)
   OBJ_POS.forEach((pos,i)=>{
     const q=roomPoint(G,pos.u,pos.v);
     entities.push({v:pos.v,draw:()=>{
       if (i===0) deskUnit(c,q[0],q[1],s,fl.color,true);
-      else if (i===1){ // caixas / pilha
+      else if (i===1){
         c.fillStyle="rgba(16,35,61,.15)"; c.beginPath(); c.ellipse(q[0],q[1]+2,30*s,6*s,0,0,7); c.fill();
         rr(c,q[0]-26*s,q[1]-24*s,52*s,24*s,3*s,"#c9a877"); rr(c,q[0]-19*s,q[1]-44*s,38*s,21*s,3*s,"#dbbc8f");
         c.strokeStyle="rgba(120,85,45,.6)"; c.lineWidth=2*s; c.strokeRect(q[0]-26*s,q[1]-24*s,52*s,24*s); c.strokeRect(q[0]-19*s,q[1]-44*s,38*s,21*s);
-      } else plant(c,q[0],q[1],s*1.35);
-      labelPill(c,q[0],q[1]+16*s,focus.objects[i],s);
+      } else plant(c,q[0],q[1],s*1.3);
+      if (investigating && !clues.includes(i+3)) drawMarker(c,q[0],q[1]-66*s,s,hintSrc===i+3);
     }});
-    S.roomHits.push({kind:"obj",i,x:q[0],y:q[1]-22*s,r:44});
+    S.roomHits.push({kind:"obj",i,x:q[0],y:q[1]-22*s,r:46});
   });
-  // NPCs
+  // NPCs comuns (menores, sem marcador)
+  AMBIENT[f].forEach((a,i)=>{
+    const pos=AMBIENT_POS[i], q=roomPoint(G,pos.u,pos.v);
+    entities.push({v:pos.v,draw:()=>drawBody(c,ambientCharacter(a),q[0],q[1],(G.mobile?72:88)*s,0)});
+    S.roomHits.push({kind:"ambient",i,x:q[0],y:q[1]-42*s,r:46});
+  });
+  // NPCs donos de desafio (menores que o jogador, sem etiqueta)
   NPC_POS.forEach((pos,i)=>{
     const q=roomPoint(G,pos.u,pos.v), ch=npcCharacter(f,i), done=effDone(f*3+i);
     entities.push({v:pos.v,draw:()=>{
-      const h=(G.mobile? 92:118)*s;
+      const h=(G.mobile?84:102)*s;
       drawBody(c,ch,q[0],q[1],h,0);
-      labelPill(c,q[0],q[1]+15*s,fl.npcs[i].name,s,true);
-      const bx=q[0]+h*.30, by=q[1]-h-10*s, pulse=reduced()?1:1+Math.sin(S.time*4+i*1.3)*.12;
-      c.fillStyle=done? "#3d9970":"#ffffff"; c.beginPath(); c.arc(bx,by,13*s*pulse,0,7); c.fill();
-      c.strokeStyle=done? "#2c7a57":"#e8c766"; c.lineWidth=2.6*s; c.stroke();
-      c.beginPath(); c.moveTo(bx-6*s,by+10*s); c.lineTo(bx-11*s,by+18*s); c.lineTo(bx+1*s,by+12*s); c.closePath();
-      c.fillStyle=done? "#3d9970":"#ffffff"; c.fill();
-      c.fillStyle=done? "#fff":"#c9a227"; c.font=`900 ${17*s*pulse}px ${getComputedStyle(document.body).fontFamily}`;
-      c.textAlign="center"; c.textBaseline="middle"; c.fillText(done?"✓":"!",bx,by+1);
+      if (investigating && !clues.includes(i)){
+        drawMarker(c,q[0]+h*.34,q[1]-h-12*s,s,hintSrc===i);
+      } else if (done){
+        const bx=q[0]+h*.32, by=q[1]-h-8*s;
+        c.fillStyle="#2e9e63"; c.beginPath(); c.arc(bx,by,11.5*s,0,7); c.fill();
+        c.strokeStyle="#fff"; c.lineWidth=2.8*s; c.lineCap="round"; c.lineJoin="round";
+        c.beginPath(); c.moveTo(bx-5*s,by); c.lineTo(bx-1.6*s,by+3.8*s); c.lineTo(bx+5.4*s,by-4*s); c.stroke();
+      } else if (!S.challenge){
+        const bx=q[0]+h*.32, by=q[1]-h-8*s;
+        c.fillStyle="#ffffff"; c.beginPath(); c.arc(bx,by,11.5*s,0,7); c.fill();
+        c.strokeStyle=fl.color; c.lineWidth=2.4*s; c.stroke();
+        c.fillStyle=fl.dark;
+        for (const dx of [-4.6,0,4.6]){ c.beginPath(); c.arc(bx+dx*s,by,1.7*s,0,7); c.fill(); }
+      }
     }});
-    S.roomHits.push({kind:"npc",i,x:q[0],y:q[1]-50*s,r:52});
+    S.roomHits.push({kind:"npc",i,x:q[0],y:q[1]-46*s,r:50});
   });
   // jogador
   const pl=S.player, pq=roomPoint(G,pl.u,pl.v);
   entities.push({v:pl.v,draw:()=>{
-    const h=(G.mobile? 96:124)*s;
-    // anel do jogador
-    c.strokeStyle="rgba(232,199,102,.95)"; c.lineWidth=3.4*s;
+    const h=(G.mobile?94:120)*s;
+    c.strokeStyle="rgba(201,162,39,.95)"; c.lineWidth=3.4*s;
     c.beginPath(); c.ellipse(pq[0],pq[1]+3*s,21*s,7*s,0,0,7); c.stroke();
     drawBody(c,playerCharacter(),pq[0],pq[1],h,pl.moving&&!reduced()? S.time*2.2:0);
-    labelPill(c,pq[0],pq[1]+16*s,displayName(),s,true,"#10233d","#e8c766");
   }});
   entities.sort((a,b)=>b.v-a.v).forEach(e=>e.draw());
   return G;
@@ -631,12 +693,45 @@ requestAnimationFrame(frame);
 
 // ---------- UI: HUD, telas, navegação ----------
 const instructionEl=$("#instruction");
-function setInstruction(text){ instructionEl.textContent=text||""; instructionEl.hidden=!text; }
+function setInstruction(text){
+  $("#instruction-text").textContent=text||"";
+  instructionEl.hidden=!text;
+  instructionEl.classList.add("no-cta"); $("#instruction-cta").hidden=true;
+}
 let toastTimer=null;
 function toast(main, sub=""){
   const t=$("#toast"); t.innerHTML=esc(main)+(sub?`<span class="toast-sub">${esc(sub)}</span>`:"");
   t.hidden=false; clearTimeout(toastTimer); toastTimer=setTimeout(()=>t.hidden=true,3400);
 }
+function nextPendingFloor(){
+  for (let f=0;f<7;f++) if (![0,1,2].every(i=>effDone(f*3+i))) return f;
+  return -1;
+}
+function refreshFooter(){
+  const cta=$("#instruction-cta");
+  if (S.challenge || S.ambient || !["hub","floor"].includes(S.view)){
+    instructionEl.hidden=true; return;
+  }
+  instructionEl.hidden=false;
+  if (S.view==="floor"){
+    $("#instruction-text").textContent="Toque numa pessoa para conversar. Quem tem balão de conversa guarda um desafio.";
+    cta.hidden=true; instructionEl.classList.add("no-cta"); return;
+  }
+  const f=nextPendingFloor();
+  $("#instruction-text").textContent = S.presenter.on
+    ? (S.presenter.evolved? "Prévia da empresa transformada: 21 de 21. Use o painel para pular a um desafio."
+                          : "Apresentando: toque num andar ou escolha o desafio no painel.")
+    : f<0? "Empresa transformada! Toque num andar para rever as soluções."
+    : "Toque num andar para entrar — ou siga pelo próximo pendente.";
+  if (f>=0){
+    cta.textContent = effDoneCount()===0? `Começar pela ${FLOORS[f].short}` : `Continuar: ${FLOORS[f].short}`;
+    cta.dataset.floor=f; cta.hidden=false; instructionEl.classList.remove("no-cta");
+  } else { cta.hidden=true; instructionEl.classList.add("no-cta"); }
+}
+$("#instruction-cta").addEventListener("click",e=>{
+  sndClick(); enterFloor(+e.currentTarget.dataset.floor);
+});
+let labelSig="";
 function updateHUD(){
   const n=effDoneCount(), pts=effPoints();
   $("#hud-progress").textContent=`${n} de 21 desafios`;
@@ -648,13 +743,27 @@ function updateHUD(){
   const grid=$("#mini-grid"); grid.innerHTML="";
   for(let f=6;f>=0;f--) for(let i=0;i<3;i++){
     const cell=document.createElement("i");
-    cell.style.background = effDone(f*3+i)? FLOORS[f].color : "#dbe4ec";
+    cell.style.background = effDone(f*3+i)? FLOORS[f].color : FLOORS[f].floor;
     grid.appendChild(cell);
   }
   $("#presenter-badge").hidden=!S.presenter.on;
   document.body.classList.toggle("presenter-open",S.presenter.on);
   document.body.classList.toggle("challenge-open",!!S.challenge);
   document.body.classList.toggle("reduce-motion",reduced());
+  if (S.view==="floor") updateRoomHead();
+  if (S.view==="hub"){
+    const sig=Array.from({length:21},(_,i)=>effDone(i)?1:0).join("");
+    if (sig!==labelSig){ labelSig=sig; buildFloorLabels(); }
+  }
+  refreshFooter();
+}
+function updateRoomHead(){
+  const f=S.floor, fl=FLOORS[f];
+  const doneN=[0,1,2].filter(i=>effDone(f*3+i)).length;
+  $("#room-title").textContent=`${fl.name} · ${f+1}º andar`;
+  $("#room-sub").textContent=`${doneN} de 3 resolvidos${doneN===3?" · andar concluído":""}`;
+  $("#room-pill").style.background=fl.color;
+  $("#room-mini").innerHTML=[0,1,2].map(i=>`<i class="${effDone(f*3+i)?"on":""}"></i>`).join("");
 }
 function showView(view){
   S.view=view;
@@ -662,24 +771,24 @@ function showView(view){
   $("#hud").hidden = !(view==="hub"||view==="floor"||view==="final");
   $("#floor-labels").hidden = view!=="hub";
   $("#room-head").hidden = view!=="floor";
-  if (view==="hub") buildFloorLabels();
+  if (view==="hub"){ labelSig=""; }
   updateHUD();
 }
 function goHub(){
-  closeChallenge(true); showView("hub");
-  setInstruction(S.presenter.on
-    ? (S.presenter.evolved? "Prévia da empresa transformada: 21 de 21. Use o painel para pular a um desafio."
-                          : "Apresentando: toque num andar ou escolha o desafio no painel.")
-    : effDoneCount()>=21? "Empresa transformada! Toque num andar para rever as soluções."
-    : "Toque num andar para entrar.");
-  updateHUD();
+  closeAmbient(); closeChallenge(true); showView("hub");
 }
 function buildFloorLabels(){
   const wrap=$("#floor-labels"); wrap.innerHTML="";
   for(let f=0;f<7;f++){
-    const b=document.createElement("button"); b.type="button"; b.className="floor-label"; b.dataset.floor=f;
+    const fl=FLOORS[f], b=document.createElement("button");
+    b.type="button"; b.className="floor-label"; b.dataset.floor=f;
     const done=[0,1,2].every(i=>effDone(f*3+i));
-    b.innerHTML=`<span class="num" style="background:${FLOORS[f].color}">${f+1}</span>${esc(FLOORS[f].name)}${done?'<span class="done-check">✓</span>':""}`;
+    if (done) b.classList.add("done");
+    b.innerHTML=`<span class="num" style="color:${done?"#2e9e63":fl.color}">${f+1}</span>`+
+      `<span class="fl-full">${esc(fl.name)}</span>`+
+      `<span class="fl-short">${esc(fl.short)}</span>`+
+      `<span class="fl-dots">${[0,1,2].map(i=>`<i class="${effDone(f*3+i)?"on":""}"></i>`).join("")}</span>`;
+    b.setAttribute("aria-label",`Entrar no ${f+1}º andar, ${fl.name}`);
     b.addEventListener("click",()=>{ sndClick(); enterFloor(f); });
     wrap.appendChild(b);
   }
@@ -688,19 +797,15 @@ function positionFloorLabels(G){
   $$("#floor-labels .floor-label").forEach(el=>{
     const f=+el.dataset.floor, info=(S.hubFloors||[]).find(h=>h.f===f);
     if(!info) return;
-    const lx=Math.round(Math.min(info.labelX ?? G.labelX, VW-el.offsetWidth-6))+"px";
+    const lx=Math.round(info.labelX ?? (G?G.labelX:0))+"px";
     const ly=Math.round(info.cy)+"px";
     if (el.style.left!==lx) el.style.left=lx;
     if (el.style.top!==ly) el.style.top=ly;
   });
 }
 function enterFloor(f){
-  S.floor=f; closeChallenge(true); showView("floor");
-  $("#room-title").textContent=`${f+1}º andar · ${FLOORS[f].name}`;
-  const doneN=[0,1,2].filter(i=>effDone(f*3+i)).length;
-  $("#room-sub").textContent= doneN===3? "Andar concluído ✓ — toque para rever" : `${doneN} de 3 desafios concluídos`;
-  S.player.u=.5; S.player.v=.10; S.player.moving=false;
-  setInstruction("Toque numa pessoa com balão ! para conversar.");
+  S.floor=f; closeAmbient(); closeChallenge(true); showView("floor");
+  S.player.u=.5; S.player.v=.10; S.player.moving=false; S.player.onArrive=null;
   updateHUD();
 }
 
@@ -722,7 +827,7 @@ function buildSplash(){
   $("#name-input").value=save.name||"";
   const n=doneCount();
   $("#splash-progress").textContent = n>0
-    ? `Progresso salvo: ${n} de 21 desafios · ⭐ ${save.points} pontos. Continue de onde parou!`
+    ? `Progresso salvo: ${n} de 21 desafios · ${save.points} pontos. Continue de onde parou!`
     : "Seu progresso fica salvo neste aparelho.";
 }
 $("#btn-enter").addEventListener("click",()=>{
@@ -732,7 +837,7 @@ $("#btn-enter").addEventListener("click",()=>{
   toast(`Bem-vindo(a), ${displayName()}!`,"Escolha um andar para começar.");
 });
 $("#btn-present").addEventListener("click",()=>startPresenter(true));
-$("#btn-presenter").addEventListener("click",()=>{ sndClick(); startPresenter(false); });
+$("#btn-presenter").addEventListener("click",()=>{ sndClick(); S.presenter.on? exitPresenter() : startPresenter(false); });
 $("#btn-back").addEventListener("click",()=>{ sndClick(); goHub(); });
 $("#btn-gear").addEventListener("click",()=>{ sndClick(); openGear("progresso"); });
 
@@ -742,24 +847,61 @@ function scenePointer(e){
   if (S.view==="hub"){
     const hit=(S.hubFloors||[]).find(h=>x>=h.x&&x<=h.x+h.w&&y>=h.y&&y<=h.y+h.h);
     if (hit){ sndClick(); enterFloor(hit.f); }
-  } else if (S.view==="floor"){
-    const hits=(S.roomHits||[]).filter(h=>Math.hypot(x-h.x,y-h.y)<=h.r)
-      .sort((a,b)=>Math.hypot(x-a.x,y-a.y)-Math.hypot(x-b.x,y-b.y));
-    if (!hits.length) return;
-    const hit=hits[0];
-    if (hit.kind==="npc"){
-      const pos=NPC_POS[hit.i];
-      walkTo(pos.u,Math.max(.08,pos.v-.30),()=>openChallenge(S.floor*3+hit.i));
-    } else if (S.challenge){
-      revealClue(hit.i+3,true);
-    } else {
-      const pos=OBJ_POS[hit.i];
-      walkTo(pos.u,Math.max(.06,pos.v-.22),()=>toast("Investigue com a equipe primeiro","Converse com uma pessoa e colete as pistas na sala."));
-    }
+    return;
+  }
+  if (S.view!=="floor") return;
+  if (S.challenge && ["decidir","aprender","arquitetura"].includes(S.challenge.phase)) return;
+  const investigating = S.challenge && S.challenge.phase==="investigar";
+  const hits=(S.roomHits||[]).filter(h=>Math.hypot(x-h.x,y-h.y)<=h.r && !(investigating && h.kind==="ambient"))
+    .sort((a,b)=>{
+      const pa=investigating && (a.kind==="npc"||a.kind==="obj") ? 0 : 1;
+      const pb=investigating && (b.kind==="npc"||b.kind==="obj") ? 0 : 1;
+      return pa-pb || Math.hypot(x-a.x,y-a.y)-Math.hypot(x-b.x,y-b.y);
+    });
+  if (!hits.length) return;
+  const hit=hits[0];
+  if (hit.kind==="npc"){
+    if (investigating){ collectClue(hit.i); return; }
+    const pos=NPC_POS[hit.i];
+    walkTo(pos.u,Math.max(.08,pos.v-.30),()=>openChallenge(S.floor*3+hit.i));
+  } else if (hit.kind==="obj"){
+    if (investigating) collectClue(hit.i+3);
+    // objeto sem desafio/investigar: clique não faz nada
+  } else if (hit.kind==="ambient"){
+    if (S.challenge) return;
+    const pos=AMBIENT_POS[hit.i];
+    walkTo(pos.u,Math.max(.08,pos.v-.28),()=>openAmbient(hit.i));
   }
 }
 canvas.addEventListener("pointerdown",scenePointer);
 document.getElementById("scene3d").addEventListener("pointerdown",scenePointer);
+
+// ---------- NPC comum (ambient) ----------
+function openAmbient(i){
+  const a=AMBIENT[S.floor][i]; if(!a) return;
+  S.ambient={f:S.floor,i};
+  const owner=FLOORS[S.floor].npcs[a.owner];
+  $("#ambient-name").textContent=a.name;
+  $("#ambient-role").textContent=a.role;
+  $("#ambient-line").textContent=a.line;
+  const cv=$("#ambient-portrait");
+  cv.style.background=FLOORS[S.floor].floor;
+  drawPortrait(cv.getContext("2d"), ambientCharacter(a), cv.width);
+  $("#ambient-owner").textContent=`Falar com ${owner.name}`;
+  $("#ambient").hidden=false;
+  sndClick(); updateHUD();
+}
+function closeAmbient(){
+  if (!S.ambient && $("#ambient").hidden) return;
+  S.ambient=null; $("#ambient").hidden=true;
+}
+$("#ambient-close").addEventListener("click",()=>{ sndClick(); closeAmbient(); updateHUD(); });
+$("#ambient-bye").addEventListener("click",()=>{ sndClick(); closeAmbient(); updateHUD(); });
+$("#ambient-owner").addEventListener("click",()=>{
+  if (!S.ambient) return;
+  const {f,i}=S.ambient, owner=AMBIENT[f][i].owner;
+  sndClick(); closeAmbient(); openChallenge(f*3+owner);
+});
 
 // ---------- desafio: sessão e fases ----------
 function challengeProgress(idx){
@@ -775,36 +917,61 @@ function shuffleOrder(idx){
   for(let i=2;i>0;i--){ seed=(seed*9301+49297)%233280; const j=Math.floor(seed/233280*(i+1)); [order[i],order[j]]=[order[j],order[i]]; }
   return order;
 }
+const CLUES_TO_DECIDE=4;
+function canDecide(ses){
+  return effDone(ses.idx) || ses.revealed || challengeProgress(ses.idx).clues.length>=CLUES_TO_DECIDE;
+}
+function decideLockText(ses){
+  const missing=CLUES_TO_DECIDE-challengeProgress(ses.idx).clues.length;
+  return `Reúna mais ${missing} pista(s) para decidir`;
+}
 function openChallenge(idx, phase){
   const ch=CHALLENGES[idx];
   if (S.view!=="floor" || S.floor!==ch.f) enterFloor(ch.f);
-  const prog=challengeProgress(idx);
+  closeAmbient();
   S.challenge={ idx, phase: phase || (effDone(idx)? "aprender":"conversar"),
-    order:shuffleOrder(idx), selected:null, justWon:null, revealed:false };
-  $("#challenge").hidden=false;
-  $("#ch-dept").textContent=`${FLOORS[ch.f].name} · Desafio ${idx%3+1} de 3`;
+    order:shuffleOrder(idx), selected:null, justWon:null, revealed:false,
+    hintSrc:null, lastClue:null, expandedClue:null, archNode:null };
+  $("#challenge-wrap").hidden=false;
+  $("#ch-dept").textContent=`${FLOORS[ch.f].name} · ${ch.f+1}º andar · Desafio ${idx%3+1} de 3`;
   $("#ch-dept").style.color=FLOORS[ch.f].dark;
   $("#ch-title").textContent=ch.title;
-  setInstruction("");
   renderPhase(); updateHUD(); renderPresenterPanel();
 }
 function closeChallenge(silent=false){
-  if (!S.challenge) { $("#challenge").hidden=true; return; }
-  S.challenge=null; $("#challenge").hidden=true; updateHUD();
-  if (!silent && S.view==="floor") setInstruction("Toque numa pessoa com balão ! para conversar.");
+  S.challenge=null;
+  $("#challenge-wrap").hidden=true;
+  $("#notebook").hidden=true;
+  $("#challenge").classList.remove("modal-mode");
+  updateHUD();
 }
 $("#ch-close").addEventListener("click",()=>{ sndClick(); closeChallenge(); });
-$$("#ch-tabs button").forEach(b=>b.addEventListener("click",()=>{
-  if (!S.challenge || b.disabled) return;
-  sndClick(); S.challenge.phase=b.dataset.phase; renderPhase();
+$$("#ch-steps button").forEach(b=>b.addEventListener("click",()=>{
+  const ses=S.challenge;
+  if (!ses || b.disabled) return;
+  if (b.dataset.phase==="decidir" && !canDecide(ses)){ toast(decideLockText(ses),"Colete pistas tocando nos marcadores azuis na sala."); return; }
+  sndClick(); ses.phase=b.dataset.phase; renderPhase(); updateHUD();
 }));
 function renderPhase(){
   const ses=S.challenge; if(!ses) return;
   const ch=CHALLENGES[ses.idx], done=effDone(ses.idx);
-  $$("#ch-tabs button").forEach(b=>{
-    b.classList.toggle("active", b.dataset.phase===ses.phase || (ses.phase==="arquitetura"&&b.dataset.phase==="aprender"));
-    b.disabled = b.dataset.phase==="aprender" && !done && !ses.revealed;
+  const seal=$("#ch-status");
+  seal.textContent=done? "Concluído":"Em aberto";
+  seal.classList.toggle("done",done);
+  const order=["conversar","investigar","decidir"];
+  const cur=order.indexOf(ses.phase);
+  $$("#ch-steps button").forEach(b=>{
+    const i=order.indexOf(b.dataset.phase);
+    b.classList.toggle("active", i===cur);
+    b.classList.toggle("done-step", cur<0 || i<cur || (done && i<=2 && cur<0));
+    b.disabled = b.dataset.phase==="decidir" && !canDecide(ses);
+    b.title = b.disabled? decideLockText(ses) : "";
   });
+  $("#challenge").classList.toggle("modal-mode",
+    ["decidir","aprender","arquitetura"].includes(ses.phase));
+  $("#challenge-wrap").dataset.phase=ses.phase;
+  $("#notebook").hidden = ses.phase!=="investigar";
+  if (ses.phase==="investigar") renderNotebook(ch,ses);
   const body=$("#ch-body");
   ({conversar:renderConversar,investigar:renderInvestigar,decidir:renderDecidir,
     aprender:renderAprender,arquitetura:renderArquitetura})[ses.phase](body,ch,ses);
@@ -812,105 +979,160 @@ function renderPhase(){
 }
 function npcOf(ch){ return FLOORS[ch.f].npcs[ch.presenter]; }
 function renderConversar(body,ch,ses){
-  const npc=npcOf(ch), done=effDone(ses.idx);
+  const npc=npcOf(ch), done=effDone(ses.idx), prog=challengeProgress(ses.idx);
+  const locked=!canDecide(ses);
   body.innerHTML=`
-    <div class="npc-row"><canvas class="npc-portrait" width="156" height="156"></canvas>
-      <div><h3>${esc(npc.name)}</h3><p>${esc(npc.role)} · ${esc(FLOORS[ch.f].name)}</p></div></div>
-    <div class="speech">${esc(ch.situation)}</div>
+    <div class="npc-row"><canvas class="npc-portrait" width="184" height="184" style="background:${FLOORS[ch.f].floor}"></canvas>
+      <div class="npc-main"><h3>${esc(npc.name)}</h3>
+        <p class="npc-role">${esc(npc.role)} · ${esc(FLOORS[ch.f].name)}</p>
+        <p class="speech">${esc(ch.situation)}</p></div></div>
     <div class="ch-actions">
-      ${done? `<button type="button" class="btn-primary big" id="cv-learn">🎓 Ver o que aprendemos</button>
-               <button type="button" class="btn-secondary big" id="cv-again">🔎 Rever as pistas</button>`
-             : `<button type="button" class="btn-primary big" id="cv-investigate">🔎 Investigar problema</button>
-                <button type="button" class="btn-secondary big" id="cv-process">🧭 Conhecer o processo atual</button>
-                <button type="button" class="btn-secondary big" id="cv-propose">💡 Propor solução</button>
+      ${done? `<button type="button" class="btn-primary big" id="cv-learn">Ver o que aprendemos</button>
+               <button type="button" class="btn-secondary big" id="cv-again">Rever as pistas</button>`
+             : `<button type="button" class="btn-primary big" id="cv-investigate">Investigar problema</button>
+                <button type="button" class="btn-secondary big" id="cv-process">Conhecer o processo atual</button>
+                <button type="button" class="btn-secondary big" id="cv-propose" ${locked?"disabled":""}>${locked? `Propor solução — ${esc(decideLockText(ses).toLowerCase())} (${prog.clues.length}/4)` : "Propor solução"}</button>
                 <button type="button" class="btn-ghost big" id="cv-later">Encerrar conversa</button>`}
     </div>`;
-  drawPortrait(body.querySelector(".npc-portrait").getContext("2d"), npcCharacter(ch.f,ch.presenter), 156);
-  const go=phase=>()=>{ sndClick(); ses.phase=phase; renderPhase(); };
+  drawPortrait(body.querySelector(".npc-portrait").getContext("2d"), npcCharacter(ch.f,ch.presenter), 184);
+  const go=phase=>()=>{ sndClick(); ses.phase=phase; renderPhase(); updateHUD(); };
   if (done){ $("#cv-learn").addEventListener("click",go("aprender")); $("#cv-again").addEventListener("click",go("investigar")); }
   else { $("#cv-investigate").addEventListener("click",go("investigar"));
-         $("#cv-process").addEventListener("click",()=>{ ses.phase="investigar"; renderPhase(); revealClue(0,false); });
+         $("#cv-process").addEventListener("click",()=>{ ses.phase="investigar"; hintClue(0); });
          $("#cv-propose").addEventListener("click",go("decidir"));
          $("#cv-later").addEventListener("click",()=>{ sndClick(); closeChallenge(); }); }
 }
 const SOURCE_POS=[...NPC_POS,...OBJ_POS];
 function sourceName(ch,src){ return src<3? FLOORS[ch.f].npcs[src].name : ch.objects[src-3]; }
-function renderInvestigar(body,ch,ses){
+function clueOrder(){ return [0,1,2,3,4,5].sort((a,b)=>CLUE_CATS[a]-CLUE_CATS[b]); }
+function renderNotebook(ch,ses){
   const prog=challengeProgress(ses.idx);
-  const order=[0,1,2,3,4,5].sort((a,b)=>CLUE_CATS[a]-CLUE_CATS[b]);
-  body.innerHTML=`
-    <div class="notebook-head"><strong>📓 Caderno de investigação</strong><span>${prog.clues.length}/6 pistas</span></div>
-    <p class="decide-sub">Toque num cartão para ir até a fonte na sala. Você pode decidir sem todas, mas pista completa evita armadilha.</p>
-    ${order.map(src=>{
-      const found=prog.clues.includes(src);
-      return `<button type="button" class="clue-card ${found?"found":""}" data-src="${src}">
-        <span class="clue-cat">${esc(CATS[CLUE_CATS[src]])} ${found?'<span class="clue-check">✓ anotada</span>':'<span class="clue-lock">🔎 investigar</span>'}</span>
-        <span class="clue-src">Fonte: ${esc(sourceName(ch,src))}</span>
-        ${found?`<p class="clue-text">${esc(ch.clues[src])}</p>`:""}
-      </button>`;
-    }).join("")}
-    <div class="ch-actions">
-      ${prog.clues.length<6?`<button type="button" class="btn-secondary big" id="inv-next">Próxima pista</button>`:""}
-      <button type="button" class="btn-primary big" id="inv-decide">🧭 Ir para a decisão${prog.clues.length<6?` (${prog.clues.length}/6 pistas)`:""}</button>
-    </div>`;
-  body.querySelectorAll(".clue-card").forEach(card=>card.addEventListener("click",()=>{
-    revealClue(+card.dataset.src,false);
+  $("#notebook-count").textContent=`${prog.clues.length}/6 pistas`;
+  $("#notebook-list").innerHTML=clueOrder().map(src=>{
+    const found=prog.clues.includes(src);
+    const expanded=found && ses.expandedClue===src;
+    return `<button type="button" class="clue-card ${found?"found":""} ${ses.hintSrc===src?"hint":""}" data-src="${src}">
+      <span class="clue-cat">${esc(CATS[CLUE_CATS[src]])}
+        ${found?`<span class="clue-check">${icon("check")} anotada</span>`
+               :`<span class="clue-lock">${icon("search")} na sala</span>`}</span>
+      <span class="clue-src">Fonte: ${esc(sourceName(ch,src))}</span>
+      ${expanded?`<p class="clue-text">${esc(ch.clues[src])}</p>`:""}
+    </button>`;
+  }).join("");
+  $$("#notebook-list .clue-card").forEach(card=>card.addEventListener("click",()=>{
+    const src=+card.dataset.src;
+    if (prog.clues.includes(src)){
+      ses.expandedClue = ses.expandedClue===src? null : src;
+      sndClick(); renderNotebook(ch,ses);
+    } else hintClue(src);
   }));
+}
+function renderInvestigar(body,ch,ses){
+  const prog=challengeProgress(ses.idx), locked=!canDecide(ses);
+  const pop = ses.lastClue!==null && ses.lastClue!==undefined ? ses.lastClue : null;
+  body.innerHTML=`
+    <p class="inv-hint">Toque nos <strong>marcadores azuis</strong> na sala para coletar as pistas
+      (${prog.clues.length}/6). Você precisa de <strong>4 pistas</strong> para decidir.</p>
+    ${pop!==null?`<div class="clue-pop" id="clue-pop">
+      <span class="clue-cat">${esc(CATS[CLUE_CATS[pop]])}<span class="clue-check">${icon("check")} anotada</span></span>
+      <span class="clue-src">Fonte: ${esc(sourceName(ch,pop))}</span>
+      <p>${esc(ch.clues[pop])}</p>
+    </div>`:""}
+    <div class="ch-actions">
+      ${pop!==null?`<button type="button" class="btn-secondary big" id="inv-pop-ok">Anotado, continuar investigando</button>`:""}
+      ${prog.clues.length<6?`<button type="button" class="btn-secondary big" id="inv-next">Próxima pista</button>`:""}
+      <button type="button" class="btn-primary big" id="inv-decide" ${locked?"disabled":""}>${locked? esc(decideLockText(ses))
+        : `Ir para a decisão (${prog.clues.length}/6 pistas)`}</button>
+    </div>`;
+  const ok=$("#inv-pop-ok");
+  if (ok) ok.addEventListener("click",()=>{ ses.lastClue=null; sndClick(); renderPhase(); });
   const next=$("#inv-next");
   if (next) next.addEventListener("click",()=>{
-    const src=order.find(s=>!prog.clues.includes(s));
-    if (src!==undefined) revealClue(src,false);
+    const src=clueOrder().find(x=>!prog.clues.includes(x));
+    if (src!==undefined) hintClue(src);
   });
-  $("#inv-decide").addEventListener("click",()=>{ sndClick(); ses.phase="decidir"; renderPhase(); });
+  $("#inv-decide").addEventListener("click",()=>{
+    if (!canDecide(ses)){ toast(decideLockText(ses)); return; }
+    sndClick(); ses.phase="decidir"; renderPhase(); updateHUD();
+  });
 }
-function revealClue(src, fromRoom){
+function hintClue(src){
+  const ses=S.challenge; if(!ses) return;
+  const ch=CHALLENGES[ses.idx];
+  ses.hintSrc=src; ses.lastClue=null;
+  if (ses.phase!=="investigar") ses.phase="investigar";
+  sndClick(); renderPhase(); updateHUD();
+  toast("Toque no marcador azul na sala", `Fonte: ${sourceName(ch,src)}`);
+}
+function collectClue(src){
   const ses=S.challenge; if(!ses) return;
   const ch=CHALLENGES[ses.idx], prog=challengeProgress(ses.idx);
   const pos=SOURCE_POS[src];
-  const finish=()=>{
-    if (!prog.clues.includes(src)){
-      prog.clues.push(src); sndClick();
+  walkTo(pos.u, Math.max(.06,pos.v-.26), ()=>{
+    const isNew=!prog.clues.includes(src);
+    if (isNew){
+      prog.clues.push(src);
       if (!S.presenter.on){
         persist();
         if (prog.clues.length===6) unlockAchievement("investigacao");
       }
-      toast(`Pista anotada: ${CATS[CLUE_CATS[src]]}`, `${prog.clues.length} de 6 no caderno`);
     }
+    if (ses.hintSrc===src) ses.hintSrc=null;
+    ses.lastClue=src; ses.expandedClue=src;
+    sndClick();
+    toast(`Pista anotada: ${CATS[CLUE_CATS[src]]}`, `${prog.clues.length} de 6 no caderno`);
     if (ses.phase==="investigar") renderPhase();
-  };
-  walkTo(pos.u, Math.max(.06,pos.v-.26), finish);
-  if (reduced()) return; // walkTo já chamou finish
-  if (fromRoom && ses.phase!=="investigar"){ ses.phase="investigar"; renderPhase(); }
+    updateHUD();
+  });
 }
 
 const ATTEMPT_POINTS=[100,50,25];
+const OPTION_ICONS=["bot","doc","bolt"];
+function firstSentence(t){ const i=t.indexOf(". "); return i>0? t.slice(0,i+1) : t; }
 function renderDecidir(body,ch,ses){
   const prog=challengeProgress(ses.idx), done=effDone(ses.idx);
   const value=ATTEMPT_POINTS[Math.min(prog.attempts,2)];
+  const objetivo = prog.clues.includes(2)? ch.clues[2]
+    : `Encontrar a proposta adequada para “${ch.title.toLowerCase()}”, com governança e aprovação humana onde importa.`;
   body.innerHTML=`
+    <div class="decide-head-band" style="background:${FLOORS[ch.f].color}">
+      <div class="band-dept">${esc(FLOORS[ch.f].name)} · ${ch.f+1}º andar</div>
+      <h3>${esc(ch.title)}</h3>
+    </div>
+    ${prog.wrong.length && !done?`<div class="wrong-band">Essa proposta não resolve — leia o porquê e tente outra (agora vale ${value})</div>`:""}
+    <div class="problem-strip">
+      <div class="ps-cell"><h4>Problema</h4><p>${esc(firstSentence(ch.situation))}</p></div>
+      <div class="ps-cell goal"><h4>Objetivo</h4><p>${esc(objetivo)}</p></div>
+    </div>
     <p class="decide-q">Qual proposta você recomenda?</p>
     <p class="decide-sub">${done? "Desafio já concluído — reveja as alternativas."
-      : `Você coletou ${prog.clues.length} de 6 pistas. Acertar agora vale ⭐ ${value}${S.presenter.on&&S.presenter.noPoints?" (apresentador sem pontos)":""}.`}</p>
+      : `Você coletou ${prog.clues.length} de 6 pistas. Acertar agora vale ${value} pontos${S.presenter.on&&S.presenter.noPoints?" (apresentador sem pontos)":""}.`}</p>
+    <div class="options-grid">
     ${ses.order.map(oi=>{
       const [text,kind]=ch.options[oi], [title,tags]=OPTION_META[ses.idx][oi];
       const wrong=prog.wrong.includes(oi);
-      return `<button type="button" class="option-card ${wrong?"wrong":""} ${ses.selected===oi?"selected":""}"
+      return `<button type="button" class="option-card ${wrong?"wrong":""} ${done&&kind==="certa"?"right":""} ${ses.selected===oi?"selected":""}"
           data-opt="${oi}" data-kind="${kind}" ${wrong||done?"disabled":""}>
-        <h4>${wrong?"✕ ":""}${esc(title)}</h4><p>${esc(text)}</p>
+        <span class="opt-icon">${icon(OPTION_ICONS[(oi+ses.idx)%3])}</span>
+        <h4>${esc(title)}</h4><p>${esc(text)}</p>
         <span class="tags">${tags.map(t=>`<span class="tag">${esc(t)}</span>`).join("")}</span>
         ${wrong?`<p class="wrong-why"><strong>Por que não funciona:</strong> ${esc(ch.options[oi][2])}</p>`:""}
       </button>`;
     }).join("")}
+    </div>
     ${!done?`<div class="ch-actions">
-      <button type="button" class="btn-primary big" id="dec-confirm" ${ses.selected===null?"disabled":""}>Recomendar esta proposta</button>
+      <button type="button" class="btn-primary big" id="dec-confirm" ${ses.selected===null?"disabled":""}>Recomendar esta proposta · vale ${value} pontos</button>
+      <button type="button" class="btn-ghost big" id="dec-back">Voltar a investigar</button>
       <p class="attempt-note">${prog.attempts===0?"Primeira tentativa: vale 100 pontos. Errar não trava — você tenta de novo valendo menos."
         : prog.attempts===1?"Segunda tentativa: vale 50 pontos.":"Terceira tentativa: vale 25 pontos."}</p>
-    </div>`:`<div class="ch-actions"><button type="button" class="btn-primary big" id="dec-learn">🎓 Ver o aprendizado</button></div>`}`;
+    </div>`:`<div class="ch-actions"><button type="button" class="btn-primary big" id="dec-learn">Ver o aprendizado</button></div>`}`;
   body.querySelectorAll(".option-card:not(:disabled)").forEach(card=>card.addEventListener("click",()=>{
     ses.selected=+card.dataset.opt; sndClick(); renderPhase();
   }));
   const confirm=$("#dec-confirm");
   if (confirm) confirm.addEventListener("click",()=>confirmDecision(ch,ses));
+  const back=$("#dec-back");
+  if (back) back.addEventListener("click",()=>{ sndClick(); ses.phase="investigar"; renderPhase(); updateHUD(); });
   const learn=$("#dec-learn");
   if (learn) learn.addEventListener("click",()=>{ ses.phase="aprender"; renderPhase(); });
 }
@@ -921,7 +1143,7 @@ function confirmDecision(ch,ses){
   if (kind!=="certa"){
     prog.wrong.push(oi); prog.attempts++; ses.selected=null; sndBad();
     if (!S.presenter.on) persist();
-    toast("Essa proposta não resolve…","Leia o porquê no cartão e tente outra — valendo menos pontos.");
+    toast("Essa proposta não resolve","Leia o porquê no cartão e tente outra — valendo menos pontos.");
     renderPhase(); return;
   }
   completeChallenge(ch,ses,oi);
@@ -930,7 +1152,7 @@ function completeChallenge(ch,ses,chosenOi){
   const prog=challengeProgress(ses.idx);
   const value=ATTEMPT_POINTS[Math.min(prog.attempts,2)];
   ses.justWon={points:value, attempts:prog.attempts, chosen:chosenOi};
-  ses.phase="aprender"; sndGood(); burst(90);
+  ses.phase="aprender"; ses.hintSrc=null; sndGood(); burst(90);
   if (S.presenter.on){
     S.presenter.done.add(ses.idx);
     if (!S.presenter.noPoints) S.presenter.points+=value;
@@ -960,8 +1182,14 @@ function unlockAchievement(id, silent=false){
   if (S.presenter.on || save.achievements.includes(id)) return;
   save.achievements.push(id); persist();
   const ach=ACHIEVEMENTS.find(a=>a.id===id);
-  if (ach && !silent) toast(`${ach.icon} Conquista: ${ach.name}`, ach.desc);
-  else if (ach) setTimeout(()=>toast(`${ach.icon} Conquista: ${ach.name}`, ach.desc), 600);
+  if (ach && !silent) toast(`Conquista: ${ach.name}`, ach.desc);
+  else if (ach) setTimeout(()=>toast(`Conquista: ${ach.name}`, ach.desc), 600);
+}
+function refsList(ch){
+  const items=ch.ms.products.filter(p=>MS_REFS[p])
+    .map(p=>`<li><a href="${MS_REFS[p]}" target="_blank" rel="noopener">Microsoft Learn — ${esc(p)}</a></li>`);
+  if (!items.length) items.push(`<li><a href="https://learn.microsoft.com/pt-br/" target="_blank" rel="noopener">Microsoft Learn — documentação oficial</a></li>`);
+  return `<ul class="refs-list">${items.join("")}</ul>`;
 }
 function renderAprender(body,ch,ses){
   const prog=challengeProgress(ses.idx);
@@ -969,64 +1197,89 @@ function renderAprender(body,ch,ses){
   const won=ses.justWon;
   const pointsLine = S.presenter.on
     ? (S.presenter.noPoints? "Modo apresentador — sem pontos" : `+${won?won.points:0} pontos (simulação do apresentador)`)
-    : won? `+${won.points} pontos${won.attempts?` na ${won.attempts+1}ª tentativa`:" de primeira! 🎯"}`
+    : won? `+${won.points} pontos${won.attempts?` na ${won.attempts+1}ª tentativa`:" de primeira!"}`
     : saved? `Concluído valendo ${saved.points} pontos` : "";
   body.innerHTML=`
-    <div class="learn-hero"><div class="big-emoji">🎉</div>
-      <h3>Boa recomendação!</h3><p class="points-won">⭐ ${esc(pointsLine)}</p></div>
+    <div class="learn-hero"><div class="medal-wrap">${medalSVG(72)}</div>
+      <h3>Boa recomendação!</h3><p class="points-won">${esc(pointsLine)}</p></div>
+    <div class="learn-sec"><h4>Antes e depois</h4>
+      <table class="before-after">
+        <tr><th class="before">Antes</th><th class="after">Depois</th></tr>
+        <tr><td>${esc(firstSentence(ch.situation))}</td><td>${esc(ch.options[0][0])}</td></tr>
+        <tr><td>${esc(ch.clues[1])}</td><td>${esc(ch.ms.benefits)}</td></tr>
+      </table></div>
     <div class="learn-sec"><h4>Por que funciona</h4><p>${esc(ch.options[0][2])}</p></div>
     <div class="learn-sec"><h4>Comparando as propostas</h4>
       ${ses.order.map(oi=>{
         const kind=ch.options[oi][1], right=kind==="certa";
         const chosen = won? won.chosen===oi : prog.wrong.includes(oi);
         return `<div class="compare-card ${right?"is-right":""} ${chosen?"is-chosen":""}">
-          <span class="mark ${right?"ok":"no"}">${right?"✓ recomendada":"✕ inadequada"}${chosen?" · sua escolha":""}</span>
+          <span class="mark ${right?"ok":"no"}">${right?"recomendada":"inadequada"}${chosen?" · sua escolha":""}</span>
           <strong>${esc(OPTION_META[ses.idx][oi][0])}</strong><br>${esc(ch.options[oi][2])}</div>`;
       }).join("")}
     </div>
+    <div class="learn-sec"><h4>Produtos Microsoft</h4>
+      <div class="ms-chips">${ch.ms.products.map(p=>`<span class="tag">${esc(p)}</span>`).join("")}</div></div>
+    <div class="learn-sec"><h4>Referências oficiais</h4>${refsList(ch)}</div>
     <div class="learn-sec"><h4>Abordagem sugerida</h4>
       <p>Implante em etapas: ${ch.arch.map(a=>esc(a.charAt(0).toLowerCase()+a.slice(1))).join(" → ")}.
       Valide por uma semana com casos reais, meça o resultado e só então amplie para o restante da operação.</p></div>
     <div class="ch-actions">
-      <button type="button" class="btn-secondary big" id="learn-arch">🏛️ Visualizar solução Microsoft</button>
-      <button type="button" class="btn-primary big" id="learn-continue">Continuar</button>
+      <button type="button" class="btn-primary big" id="learn-arch">Visualizar a solução</button>
+      <button type="button" class="btn-secondary big" id="learn-continue">Continuar</button>
     </div>`;
   $("#learn-arch").addEventListener("click",()=>{ sndClick(); ses.phase="arquitetura"; renderPhase(); });
   $("#learn-continue").addEventListener("click",continueAfterLearn);
 }
-const ARCH_STEPS=["Entrada · fontes","Agente / processo","Saída · canais","Aprovação humana"];
-const ARCH_COLORS=["#4a7fa5","#7a5aa0","#3d9970","#c08552"];
+const ARCH_LANES=["Usuário","Agente","Sistemas","Governança"];
+const ARCH_LANE_COLORS=["#dbeafe","#e9e2f5","#d9f0e2","#fdeeda"];
+function archDetail(ch,i){
+  return [
+    {t:`1 · Usuário — ${ch.arch[0]}`, d:`É por aqui que a demanda entra, no canal onde a pessoa já trabalha. Nada de novo para aprender: ${ch.arch[0].charAt(0).toLowerCase()+ch.arch[0].slice(1)}.`},
+    {t:`2 · Agente — ${ch.arch[1]}`, d:`${ch.ms.name}. O agente interpreta o pedido, busca nas fontes aprovadas e prepara a resposta ou a ação — sempre com registro do que fez.`},
+    {t:`3 · Sistemas — ${ch.arch[2]}`, d:`Os sistemas da Decode continuam sendo a fonte da verdade (${ch.ms.products.join(", ")}). Complexidade: ${ch.ms.complexity}`},
+    {t:`4 · Governança — ${ch.arch[3]}`, d:`${ch.ms.security} Cuidados: ${ch.clues[5]}`},
+  ][i];
+}
 function renderArquitetura(body,ch,ses){
-  // registra visualização (conquista olhar de arquiteto)
   if (S.presenter.on) S.presenter.archViewed.add(ses.idx);
   else if (!save.archViewed.includes(ses.idx)){
     save.archViewed.push(ses.idx); persist();
     if (save.archViewed.length>=7) unlockAchievement("arquiteto");
   }
+  const sel=ses.archNode;
   body.innerHTML=`
     <p class="decide-q">Arquitetura da solução Microsoft</p>
-    <p class="decide-sub"><strong>${esc(ch.ms.name)}</strong> — fontes → agente → canais → aprovação.</p>
-    <div class="learn-sec"><h4>Produtos Microsoft</h4>
-      <p>${ch.ms.products.map(p=>`<span class="tag" style="background:#e8f1f8;color:#1f4e75;font-size:12.5px;font-weight:800;border-radius:99px;padding:4px 11px;display:inline-block;margin:0 4px 5px 0">${esc(p)}</span>`).join("")}</p></div>
-    <div class="arch-flow">
-      ${ch.arch.map((step,i)=>`
-        ${i?'<div class="arch-arrow">↓</div>':""}
-        <div class="arch-box" style="background:${ARCH_COLORS[i]}">
-          <div class="arch-step">${ARCH_STEPS[i]}</div><div class="arch-text">${esc(step)}</div></div>`).join("")}
+    <p class="decide-sub"><strong>${esc(ch.ms.name)}</strong> — toque num nó do diagrama para ver o detalhe.</p>
+    <div class="arch-lanes">
+      ${ARCH_LANES.map((lane,i)=>`
+        <div class="arch-lane" style="background:${ARCH_LANE_COLORS[i]}">
+          <h5>${lane}</h5>
+          <button type="button" class="arch-node ${sel===i?"selected":""}" data-node="${i}">
+            <span class="arch-node-n">${i+1}</span><span>${esc(ch.arch[i])}</span>
+          </button>
+        </div>`).join("")}
     </div>
-    <div class="learn-sec"><h4>Como funciona</h4>
-      <p>${ch.arch.map(a=>esc(a)).join(" · ")}. Tudo com registro do que entrou, do que o agente sugeriu e do que a pessoa aprovou.</p></div>
+    <div class="arch-detail" id="arch-detail">
+      ${sel===null||sel===undefined
+        ? `<h4>Como funciona</h4><p>${ch.arch.map(a=>esc(a)).join(" → ")}. Tudo com registro do que entrou, do que o agente sugeriu e do que a pessoa aprovou. Toque num nó para detalhar cada raia.</p>`
+        : `<h4>${esc(archDetail(ch,sel).t)}</h4><p>${esc(archDetail(ch,sel).d)}</p>`}
+    </div>
+    <div class="learn-sec"><h4>Produtos Microsoft</h4>
+      <div class="ms-chips">${ch.ms.products.map(p=>`<span class="tag">${esc(p)}</span>`).join("")}</div></div>
     <div class="learn-sec"><h4>Complexidade</h4><p>${esc(ch.ms.complexity)}</p></div>
     <div class="learn-sec"><h4>Benefícios esperados</h4><p>${esc(ch.ms.benefits)}</p></div>
     <div class="learn-sec"><h4>Segurança e governança</h4><p>${esc(ch.ms.security)}</p></div>
     <div class="learn-sec"><h4>Cuidados</h4>
       <p>${esc(ch.clues[5])} Valide licenciamento e disponibilidade dos produtos no tenant antes de implantar; nenhuma integração real é feita neste jogo.</p></div>
-    <div class="learn-sec"><h4>Referências oficiais</h4>
-      <p>${ch.ms.products.filter(p=>MS_REFS[p]).map(p=>`<a href="${MS_REFS[p]}" target="_blank" rel="noopener" style="color:#1f4e75;font-weight:800">Microsoft Learn — ${esc(p)}</a>`).join("<br>")}</p></div>
+    <div class="learn-sec"><h4>Referências oficiais</h4>${refsList(ch)}</div>
     <div class="ch-actions">
-      <button type="button" class="btn-ghost big" id="arch-back">← Voltar ao aprendizado</button>
+      <button type="button" class="btn-ghost big" id="arch-back">Voltar ao aprendizado</button>
       <button type="button" class="btn-primary big" id="arch-continue">Continuar</button>
     </div>`;
+  body.querySelectorAll(".arch-node").forEach(n=>n.addEventListener("click",()=>{
+    ses.archNode=+n.dataset.node; sndClick(); renderPhase();
+  }));
   $("#arch-back").addEventListener("click",()=>{ ses.phase="aprender"; renderPhase(); });
   $("#arch-continue").addEventListener("click",continueAfterLearn);
 }
@@ -1038,9 +1291,9 @@ function continueAfterLearn(){
 }
 function showMission(f){
   const ach=ACHIEVEMENTS.find(a=>a.id==="dept"+f);
-  $("#mission-icon").textContent=ach.icon;
-  $("#mission-text").innerHTML=`Você concluiu os 3 desafios de <strong>${esc(FLOORS[f].name)}</strong>.<br>Bônus de departamento: <strong>⭐ +150 pontos</strong>. O andar acendeu no prédio!`;
-  $("#mission-ach").textContent=`Conquista desbloqueada: ${ach.icon} ${ach.name}`;
+  $("#mission-icon").innerHTML=medalSVG(84);
+  $("#mission-text").innerHTML=`Você concluiu os 3 desafios de <strong>${esc(FLOORS[f].name)}</strong>.<br>Bônus de departamento: <strong>+150 pontos</strong>. O andar acendeu no prédio!`;
+  $("#mission-ach").textContent=`Conquista desbloqueada: ${ach.name}`;
   $("#mission").hidden=false; sndFanfare(); burst(160);
   showView("hub");
 }
@@ -1050,15 +1303,14 @@ $("#mission-continue").addEventListener("click",()=>{
   else goHub();
 });
 function showFinal(){
-  showView("final"); $("#final").hidden=false;
+  showView("final"); $("#final").hidden=false; $("#final-icon").innerHTML=trophySVG(84);
   const firstTry=Object.values(save.done).filter(d=>d.firstTry).length;
   $("#final-summary").innerHTML=`Os 7 departamentos da Decode Analytics Corporation foram investigados e cada desafio ganhou a recomendação certa.
     O prédio virou vidro, ganhou terraço com heliponto e painéis solares — empresa transformada de verdade.`;
   $("#final-stats").innerHTML=`
-    <div class="stat"><strong>⭐ ${save.points}</strong><span>de ${MAX_POINTS} pontos</span></div>
+    <div class="stat"><strong>${icon("star")} ${save.points}</strong><span>de ${MAX_POINTS} pontos</span></div>
     <div class="stat"><strong>${esc(rankOf(save.points).name)}</strong><span>seu título</span></div>
     <div class="stat"><strong>${save.achievements.length}/13</strong><span>conquistas · ${firstTry} de primeira</span></div>`;
-  setInstruction("");
   sndFanfare(); burst(260); setTimeout(()=>burst(180),700);
 }
 $("#final-see").addEventListener("click",()=>{ sndClick(); $("#final").hidden=true; goHub(); burst(160); });
@@ -1068,6 +1320,10 @@ $("#final-again").addEventListener("click",()=>{ sndClick(); resetProgress(); $(
 // ---------- engrenagem: progresso / configurações / como jogar ----------
 function openGear(tab){
   $("#gear").hidden=false; $("#gear-backdrop").hidden=false;
+  const ga=$("#gear-avatar"); drawPortrait(ga.getContext("2d"), playerCharacter(), ga.width);
+  $("#gear-name").textContent=S.presenter.on? "Apresentador" : displayName();
+  const gp=effPoints();
+  $("#gear-rank").textContent=gp===null? "Modo apresentador sem pontos" : `${rankOf(gp).name} · ${gp} pontos`;
   $$("#gear-tabs button").forEach(b=>b.classList.toggle("active",b.dataset.tab===tab));
   renderGear(tab);
 }
@@ -1083,15 +1339,24 @@ function renderGear(tab){
     body.innerHTML=`
       <div class="rank-card">
         <div class="rank-name">${esc(rank.name)}</div>
-        <div class="rank-points">⭐ ${pts} de ${MAX_POINTS} pontos · ${effDoneCount()} de 21 desafios</div>
+        <div class="rank-points">${icon("star")} ${pts} de ${MAX_POINTS} pontos · ${effDoneCount()} de 21 desafios</div>
         <div class="rank-bar"><i style="width:${pct}%"></i></div>
         <div class="rank-next">${rank.next? `Faltam ${rank.next.at-pts} pontos para virar <strong>${esc(rank.next.name)}</strong>.`
-          : "Título máximo alcançado. 🏆"}</div>
+          : "Título máximo alcançado."}</div>
       </div>
+      <div class="score-breakdown"><h3>Como a pontuação funciona</h3>
+        <ul>
+          <li><span>Acertar de primeira (21 desafios)</span><strong>100 cada</strong></li>
+          <li><span>Acertar na segunda tentativa</span><strong>50</strong></li>
+          <li><span>Acertar na terceira tentativa</span><strong>25</strong></li>
+          <li><span>Bônus por departamento fechado (7)</span><strong>+150 cada</strong></li>
+          <li><span>Bônus da empresa transformada</span><strong>+500</strong></li>
+          <li class="score-total"><span>Máximo: 2.100 + 1.050 + 500</span><strong>3.650</strong></li>
+        </ul></div>
       <div class="gear-sec"><h3>Conquistas (${save.achievements.length} de 13)</h3>
       <div class="ach-grid">${ACHIEVEMENTS.map(a=>{
         const got=save.achievements.includes(a.id);
-        return `<div class="ach-card ${got?"":"locked"}"><div class="ach-icon">${a.icon}</div>
+        return `<div class="ach-card ${got?"":"locked"}"><div class="ach-icon">${medalSVG(46)}</div>
           <strong>${esc(a.name)}</strong><span>${esc(a.desc)}</span></div>`;
       }).join("")}</div></div>`;
   } else if (tab==="config"){
@@ -1120,18 +1385,20 @@ function renderGear(tab){
     body.innerHTML=`
       <div class="gear-sec"><h3>Como jogar</h3>
       <ul>
-        <li><strong>Entre no prédio</strong> e toque num andar (ou na etiqueta ao lado dele).</li>
-        <li><strong>Converse</strong> com a pessoa do balão <strong>!</strong> para entender a dor dela.</li>
-        <li><strong>Investigue</strong> as 6 pistas no caderno: processo, dificuldades, sistemas, dados, restrições e objetivos. Dá para decidir sem todas — mas a armadilha mora no detalhe.</li>
+        <li><strong>Entre no prédio</strong> e toque num andar — ou use o botão amarelo do rodapé para ir ao próximo pendente.</li>
+        <li><strong>Converse</strong> com a pessoa do balão de conversa para entender a dor dela. Colegas de outros departamentos também batem papo e indicam quem procurar.</li>
+        <li><strong>Investigue na sala:</strong> as 6 pistas (processo, dificuldades, sistemas, dados, restrições e objetivos) são coletadas tocando nos <strong>marcadores azuis com lupa</strong> sobre pessoas e objetos. O caderno só anota e indica onde ir — quem coleta é você, na cena.</li>
+        <li><strong>Trava da decisão:</strong> só dá para propor solução com pelo menos <strong>4 das 6 pistas</strong>. Coletar todas evita cair na armadilha.</li>
         <li><strong>Decida</strong> entre 3 propostas. Acertar de primeira vale <strong>100</strong>, na segunda <strong>50</strong>, na terceira <strong>25</strong>. Errar não trava: a proposta sai de cena com a explicação.</li>
-        <li><strong>Aprenda</strong> por que a recomendada funciona e visualize a arquitetura da solução.</li>
-        <li>Fechar um departamento rende <strong>+150</strong>; transformar a empresa inteira, <strong>+500</strong>. Máximo: <strong>${MAX_POINTS} pontos</strong>.</li>
+        <li><strong>Aprenda</strong> com o antes/depois e visualize a arquitetura da solução Microsoft em raias.</li>
+        <li>Fechar um departamento rende <strong>+150</strong>; transformar a empresa inteira, <strong>+500</strong>. Máximo: <strong>3.650 pontos</strong> (2.100 + 1.050 + 500).</li>
         <li>O prédio evolui conforme você conclui andares — no fim, vidro, terraço e heliponto.</li>
       </ul>
       <h3>Modo apresentador</h3>
       <p>Para conduzir workshop: pule direto a qualquer desafio, sem pontos e sem mexer no progresso salvo.
-      Atalhos: <kbd>R</kbd> revelar · <kbd>A</kbd> arquitetura · <kbd>D</kbd> alternativas · <kbd>Z</kbd> reiniciar ·
-      <kbd>B</kbd> prédio · <kbd>F</kbd> tela cheia.</p></div>`;
+      A decisão também respeita a trava de 4 pistas — <kbd>R</kbd> (Revelar) é a única forma de furar.
+      Atalhos: <kbd>P</kbd> apresentador liga/desliga · <kbd>R</kbd> revelar · <kbd>A</kbd> arquitetura ·
+      <kbd>D</kbd> alternativas · <kbd>Z</kbd> reiniciar · <kbd>B</kbd> prédio · <kbd>F</kbd> tela cheia.</p></div>`;
   }
 }
 function resetProgress(){
@@ -1140,27 +1407,58 @@ function resetProgress(){
 }
 
 // ---------- modo apresentador (não afeta o save) ----------
+function syncEvolvedBtn(){
+  $("#pp-evolved").setAttribute("aria-pressed", S.presenter.evolved? "true":"false");
+}
 function startPresenter(fromSplash){
   S.presenter.on=true; S.presenter.fromSplash=fromSplash;
   $("#presenter-panel").hidden=false;
   $("#pp-nopoints").checked=S.presenter.noPoints;
-  $("#pp-evolved").checked=S.presenter.evolved;
+  syncEvolvedBtn();
   goHub(); renderPresenterPanel();
-  toast("Modo apresentador","Sem pontos e sem mexer no progresso salvo. Atalhos: R, A, D, Z, B, F.");
+  toast("Modo apresentador","Sem pontos e sem mexer no progresso salvo. Tecla P sai; R revela; D mostra alternativas.");
 }
 function exitPresenter(){
-  S.presenter.on=false; $("#presenter-panel").hidden=true; confetti=[]; closeChallenge(true);
-  if (S.presenter.fromSplash){ buildSplash(); showView("splash"); setInstruction(""); }
+  S.presenter.on=false; $("#presenter-panel").hidden=true; confetti=[]; closeAmbient(); closeChallenge(true);
+  if (S.presenter.fromSplash){ buildSplash(); showView("splash"); }
   else goHub();
   updateHUD();
 }
 $("#pp-exit").addEventListener("click",()=>{ sndClick(); exitPresenter(); });
 $("#pp-nopoints").addEventListener("change",e=>{ S.presenter.noPoints=e.target.checked; updateHUD(); });
-$("#pp-evolved").addEventListener("change",e=>{
-  S.presenter.evolved=e.target.checked; updateHUD(); buildFloorLabels(); renderPresenterPanel();
+function toggleEvolved(){
+  S.presenter.evolved=!S.presenter.evolved;
+  syncEvolvedBtn(); updateHUD(); renderPresenterPanel();
   if (S.presenter.evolved){ burst(220); sndFanfare(); toast("Prévia: empresa transformada","21 de 21 — só visual, o save não muda."); }
-  if (S.view==="hub") goHub();
-});
+}
+function presenterArch(){
+  if (!S.challenge){ toast("Abra um desafio primeiro","Escolha no painel ou toque num andar."); return; }
+  S.challenge.revealed=true; S.challenge.phase="arquitetura"; renderPhase(); updateHUD();
+}
+function presenterAlts(){
+  if (!S.challenge){ toast("Abra um desafio primeiro","Escolha no painel ou toque num andar."); return; }
+  if (!canDecide(S.challenge)){
+    toast(decideLockText(S.challenge),"O apresentador também respeita a trava — R (Revelar) fura.");
+    return;
+  }
+  S.challenge.phase="decidir"; renderPhase(); updateHUD();
+}
+function presenterRestart(){
+  S.presenter.done.clear(); S.presenter.progress={}; S.presenter.points=0;
+  S.presenter.archViewed.clear(); S.presenter.evolved=false; syncEvolvedBtn();
+  goHub(); renderPresenterPanel(); toast("Apresentação reiniciada");
+}
+function toggleFullscreen(){
+  if (document.fullscreenElement) document.exitFullscreen();
+  else document.documentElement.requestFullscreen?.().catch(()=>{});
+}
+$("#pp-building").addEventListener("click",()=>{ sndClick(); goHub(); renderPresenterPanel(); });
+$("#pp-evolved").addEventListener("click",()=>{ sndClick(); toggleEvolved(); });
+$("#pp-reveal").addEventListener("click",()=>{ sndClick(); presenterReveal(); });
+$("#pp-arch").addEventListener("click",()=>{ sndClick(); presenterArch(); });
+$("#pp-alts").addEventListener("click",()=>{ sndClick(); presenterAlts(); });
+$("#pp-restart").addEventListener("click",()=>{ sndClick(); presenterRestart(); });
+$("#pp-full").addEventListener("click",()=>{ sndClick(); toggleFullscreen(); });
 function renderPresenterPanel(){
   if (!S.presenter.on) return;
   const wrap=$("#pp-floors"); wrap.innerHTML="";
@@ -1182,7 +1480,7 @@ function renderPresenterPanel(){
     wrap.appendChild(div);
   }
   const talk=$("#pp-talk");
-  if (S.challenge){ talk.hidden=false; talk.textContent="💬 Ponto de conversa: "+CHALLENGES[S.challenge.idx].talk; }
+  if (S.challenge){ talk.hidden=false; talk.textContent="Ponto de conversa: "+CHALLENGES[S.challenge.idx].talk; }
   else talk.hidden=true;
 }
 function presenterReveal(){
@@ -1195,22 +1493,26 @@ function presenterReveal(){
 document.addEventListener("keydown",e=>{
   const ae=document.activeElement;
   const typing=ae && (ae.tagName==="TEXTAREA" || (ae.tagName==="INPUT" && !/checkbox|radio|button/.test(ae.type)));
-  if (e.key==="Escape"){ closeGear(); if(S.challenge) closeChallenge(); return; }
-  if (!S.presenter.on || typing || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (e.key==="Escape"){ closeGear(); if(S.challenge) closeChallenge(); else if(S.ambient){ closeAmbient(); updateHUD(); } return; }
+  if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
   const k=e.key.toLowerCase();
+  if (k==="p"){
+    if (S.presenter.on) exitPresenter();
+    else startPresenter(S.view==="splash");
+    return;
+  }
+  if (!S.presenter.on) return;
   if (k==="r") presenterReveal();
-  else if (k==="a"){ if(S.challenge){ S.challenge.revealed=true; S.challenge.phase="arquitetura"; renderPhase(); } }
-  else if (k==="d"){ if(S.challenge){ S.challenge.phase="decidir"; renderPhase(); } }
-  else if (k==="z"){ S.presenter.done.clear(); S.presenter.progress={}; S.presenter.points=0;
-    S.presenter.archViewed.clear(); S.presenter.evolved=false; $("#pp-evolved").checked=false;
-    goHub(); renderPresenterPanel(); toast("Apresentação reiniciada"); }
+  else if (k==="a") presenterArch();
+  else if (k==="d") presenterAlts();
+  else if (k==="z") presenterRestart();
   else if (k==="b"){ goHub(); renderPresenterPanel(); }
-  else if (k==="f"){ document.fullscreenElement? document.exitFullscreen() : document.documentElement.requestFullscreen?.().catch(()=>{}); }
+  else if (k==="f") toggleFullscreen();
 });
 
 // ---------- boot ----------
 function boot(){
-  buildSplash(); showView("splash"); setInstruction("");
+  buildSplash(); showView("splash");
   const msgs=["Acendendo as luzes dos andares…","Chamando a equipe da Decode…","Arrumando as mesas e os monitores…","Prédio pronto!"];
   let step=0;
   const fill=$("#boot-fill"), msg=$("#boot-msg");
@@ -1226,9 +1528,14 @@ function boot(){
 boot();
 
 // API da cena para o mundo 3D (world3d.js); sem WebGL, o Canvas 2D acima assume.
-window.__dacScene={ S, FLOORS, CHALLENGES, CHARACTERS, NPC_POS, OBJ_POS, FLOOR_TEX,
-  npcCharacter, playerCharacter, effDone, effDoneCount, displayName, reduced, challengeProgress,
-  shade, get challenge(){ return S.challenge; } };
+window.__dacScene={ S, FLOORS, CHALLENGES, CHARACTERS, NPC_POS, OBJ_POS, AMBIENT_POS, AMBIENT, FLOOR_TEX,
+  npcCharacter, playerCharacter, ambientCharacter, effDone, effDoneCount, displayName, reduced, challengeProgress,
+  shade, get challenge(){ return S.challenge; },
+  avatarIndex:()=>save.avatar,
+  clueState:()=> S.challenge? { phase:S.challenge.phase,
+    clues:[...challengeProgress(S.challenge.idx).clues],
+    hintSrc:S.challenge.hintSrc??null } : null,
+  ambientNames:(f)=>AMBIENT[f] };
 
 // ganchos de prova (testes headless)
 window.__dac2={
@@ -1241,4 +1548,8 @@ window.__dac2={
   hits:()=>S.roomHits||[],
   hubFloors:()=>S.hubFloors||[],
   world3d:()=>!!(window.__world3d&&window.__world3d.active),
+  hint:()=>S.challenge? (S.challenge.hintSrc??null) : null,
+  canDecide:()=>S.challenge? canDecide(S.challenge) : null,
+  ambient:()=>S.ambient? {...S.ambient} : null,
+  notebook:()=>!$("#notebook").hidden,
 };

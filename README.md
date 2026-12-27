@@ -3,7 +3,8 @@
 **Cada desafio tem uma solução. Você sabe escolher a certa?**
 
 Jogo 3D isométrico de consultoria em transformação digital na **Decode Analytics Corporation**:
-7 departamentos, 21 desafios, investigação em 4 fases e arquitetura de solução
+7 departamentos, 21 desafios, investigação com decisão travada até 4 de 6 pistas
+(coletadas clicando nos marcadores azuis na sala) e arquitetura de solução
 Microsoft revelada só depois da decisão. Construído em 27/12/2026 a partir do
 prompt compartilhado pelo Jurandir, com os personagens definidos do Ella Office
 (Ella Ribeiro, Miguel Costa, Kaique e agentes) como consultores e NPCs.
@@ -42,12 +43,23 @@ prompt compartilhado pelo Jurandir, com os personagens definidos do Ella Office
   (máx. 3650), ranks, 13 conquistas, comemoração a cada andar e progresso
   salvo localmente (nome, avatar, pontos, conquistas, ajustes).
 - **Modo apresentador:** painel por departamento/desafio com pulo direto,
-  atalhos R revelar / A arquitetura / D alternativas / Z reiniciar /
+  tecla P liga/desliga; atalhos R revelar / A arquitetura / D alternativas / Z reiniciar /
   B prédio / F tela cheia, toggles Sem pontos e Evoluída (prévia 21/21),
   sem afetar o progresso salvo.
 - **Interface** HTML/CSS sobre o 3D: nome, pontuação, departamento, progresso,
   voltar, configurações (reduzir animações, som, reiniciar), apresentador;
   mouse e toque, zoom limitado (roda/pinça), câmera fixa isométrica.
+
+## Visual v3 (27/12/2026)
+
+Redesign após análise comparativa com o jogo original do Jurandir: prédio em
+ilha flutuante com câmera afastada e céu dominante, etiquetas brancas à
+esquerda com pontinhos de progresso, HUD em pílulas flutuantes (zero emoji,
+ícones de linha), salas losango pastel por departamento com mais props,
+personagens menores ("!" só nos donos de desafio, NPCs comuns conversáveis),
+diálogo inferior, caderno de investigação separado, decisão em modal com
+faixa Problema|Objetivo, erro com faixa rosa, arquitetura em raias
+(Usuário/Agente/Sistemas/Governança) e apresentador em painel navy.
 
 ## Pilha
 
