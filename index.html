@@ -4,127 +4,154 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#10233d">
-<meta name="description" content="Decode Agent Challenge — investigue os andares da Decode Analytics, colete pistas e escolha a melhor solução com IA para cada desafio de pequeno negócio.">
-<title>Decode Agent Challenge — Decode Analytics</title>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%2310233d'/%3E%3Ctext x='50' y='68' font-size='56' text-anchor='middle' fill='%23e8c766' font-family='sans-serif' font-weight='bold'%3ED%3C/text%3E%3C/svg%3E">
+<meta name="description" content="Decode Agent Challenge — Cada desafio tem uma solução. Você sabe escolher a certa? Investigue os 7 departamentos da Decode Analytics Corporation e recomende a solução Microsoft adequada em 21 desafios.">
+<title>Decode Agent Challenge — Decode Analytics Corporation</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='18' fill='%2310233d'/%3E%3Ctext x='50' y='68' font-size='56' text-anchor='middle' fill='%23e8c766' font-family='sans-serif' font-weight='bold' font-size='34'%3EDAC%3C/text%3E%3C/svg%3E">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-<div id="boot"><div class="boot-box"><div class="boot-logo">DECODE</div><p id="boot-msg">Montando a empresa…</p></div></div>
+<canvas id="scene3d" aria-label="Prédio 3D isométrico da Decode Analytics Corporation" hidden></canvas>
+<canvas id="scene" aria-label="Cena isométrica da Decode Analytics Corporation"></canvas>
+<canvas id="confetti" aria-hidden="true"></canvas>
+
+<div id="boot" role="status">
+  <div class="boot-box">
+    <div class="seal">DAC</div>
+    <p class="boot-title">Montando a empresa</p>
+    <div class="boot-bar"><div id="boot-fill"></div></div>
+    <p id="boot-msg">Acendendo as luzes dos andares…</p>
+  </div>
+</div>
+
 <div id="errcard" hidden>
   <div class="err-box">
     <h2>Ops, algo não carregou</h2>
     <p id="err-msg">O jogo tropeçou ao abrir.</p>
-    <button id="err-reload" type="button">Recarregar</button>
+    <button id="err-reload" type="button" class="btn-primary">Recarregar</button>
   </div>
 </div>
 
+<!-- HUD -->
 <header id="hud" hidden>
-  <div class="hud-brand"><span class="hud-logo">DECODE</span><span class="hud-sub">Agent Challenge</span></div>
-  <div class="hud-stats">
-    <span class="hud-pill" id="hud-score" title="Pontuação">⭐ 0</span>
-    <span class="hud-pill" id="hud-progress" title="Desafios concluídos">0/21</span>
-    <span class="hud-pill" id="hud-badges" title="Insígnias">🏅 0/7</span>
+  <div class="hud-left">
+    <div class="hud-brand"><span class="seal small">DAC</span>
+      <div class="hud-brand-text">
+        <strong>Decode Analytics Corporation</strong>
+        <span id="hud-progress">0 de 21 desafios</span>
+      </div>
+    </div>
+    <div id="mini-grid" title="Progresso por andar" aria-hidden="true"></div>
   </div>
-  <nav class="hud-actions">
-    <button type="button" id="btn-building" class="hud-btn">🏢 <span>Prédio</span></button>
-    <button type="button" id="btn-notebook" class="hud-btn">📓 <span>Caderno</span></button>
-    <button type="button" id="btn-presenter" class="hud-btn" title="Modo apresentador (tecla P)">🎤 <span>Apresentar</span></button>
-    <button type="button" id="btn-restart" class="hud-btn" title="Reiniciar o jogo">↺ <span>Reiniciar</span></button>
-  </nav>
+  <div class="hud-right">
+    <div id="player-card">
+      <canvas id="player-avatar" width="72" height="72" aria-hidden="true"></canvas>
+      <div class="player-text"><strong id="player-name">Consultor Decode</strong><span id="player-rank">Observador digital</span></div>
+    </div>
+    <div id="points-pill" title="Pontuação">⭐ <span id="points">0</span></div>
+    <button type="button" id="btn-presenter" class="icon-btn" title="Modo apresentador" aria-label="Modo apresentador">🎤</button>
+    <button type="button" id="btn-gear" class="icon-btn" title="Progresso e configurações" aria-label="Progresso e configurações">⚙️</button>
+  </div>
+  <div id="presenter-badge" hidden>🎤 Apresentando</div>
 </header>
 
-<main id="stage" hidden>
-  <canvas id="game" aria-label="Prédio isométrico da Decode Analytics"></canvas>
+<div id="floor-labels" hidden></div>
 
-  <div id="floor-list" hidden></div>
+<div id="room-head" hidden>
+  <button type="button" id="btn-back" class="chip-btn">← Prédio</button>
+  <div class="room-head-text"><h2 id="room-title"></h2><p id="room-sub"></p></div>
+</div>
 
-  <section id="room-panel" hidden>
-    <div class="room-head">
-      <div>
-        <h2 id="room-title"></h2>
-        <p id="room-sub"></p>
-      </div>
-      <button type="button" id="btn-back" class="chip-btn">← Prédio</button>
-    </div>
-    <div id="challenge-chips" role="tablist"></div>
-    <div id="situation">
-      <h3 id="sit-title"></h3>
-      <p id="sit-text"></p>
-      <div class="sit-foot">
-        <span id="clue-count"></span>
-        <span id="clue-dots" aria-hidden="true"></span>
-        <button type="button" id="btn-decide" disabled>Decidir a solução</button>
-      </div>
-      <p id="sit-hint">Toque nas pessoas e nos objetos com <b>!</b> para investigar. Colete pelo menos 4 pistas para decidir.</p>
-    </div>
-  </section>
+<div id="instruction" hidden></div>
+<div id="toast" hidden role="status"></div>
 
-  <div id="toast" hidden></div>
-</main>
-
+<!-- Tela inicial -->
 <section id="splash" hidden>
   <div class="splash-card">
-    <div class="splash-logo">DECODE<span>ANALYTICS</span></div>
-    <h1>Agent Challenge</h1>
-    <p class="splash-slogan">Investigue. Decida. Automatize com cabeça.</p>
-    <p class="splash-desc">O prédio da Decode tem 7 andares e 21 desafios de pequenos negócios. Em cada um, converse com a equipe, examine a sala, colete pistas e escolha a melhor solução com IA — sem cair na automação errada.</p>
-    <button type="button" id="btn-start">Entrar no prédio</button>
+    <div class="seal big">DAC</div>
+    <p class="splash-kicker">DECODE ANALYTICS CORPORATION</p>
+    <h1>Decode Agent Challenge</h1>
+    <p class="splash-slogan">Cada desafio tem uma solução.<br>Você sabe escolher a certa?</p>
+    <p class="splash-desc">Você é o consultor de transformação digital da Decode Analytics Corporation. Investigue os 7 departamentos, converse com a equipe, colete as pistas e recomende a solução Microsoft adequada em 21 desafios.</p>
+    <label class="field-label" for="name-input">Seu nome <span>(opcional)</span></label>
+    <input id="name-input" type="text" maxlength="28" placeholder="Como quer ser chamado?" autocomplete="name">
+    <p class="field-label" id="avatar-label">Seu consultor</p>
+    <div id="avatar-grid" role="radiogroup" aria-labelledby="avatar-label"></div>
+    <button type="button" id="btn-enter" class="btn-primary big">Entrar na empresa</button>
+    <button type="button" id="btn-present" class="btn-secondary big">🎤 Apresentar</button>
     <p class="splash-foot" id="splash-progress"></p>
   </div>
 </section>
 
-<div class="sheet-backdrop" id="backdrop" hidden></div>
-
-<section class="sheet" id="clue-sheet" hidden role="dialog" aria-modal="true">
-  <div class="sheet-head"><span class="sheet-tag" id="clue-cat"></span><button type="button" class="sheet-x" data-close aria-label="Fechar">✕</button></div>
-  <h3 id="clue-source"></h3>
-  <p id="clue-text"></p>
-  <button type="button" class="primary" data-close>Anotar no caderno</button>
+<!-- Desafio -->
+<section id="challenge" hidden aria-label="Desafio">
+  <div class="ch-head">
+    <div class="ch-title-wrap">
+      <p id="ch-dept"></p>
+      <h2 id="ch-title"></h2>
+    </div>
+    <button type="button" id="ch-close" class="sheet-x" aria-label="Fechar desafio">✕</button>
+  </div>
+  <nav id="ch-tabs" role="tablist">
+    <button type="button" role="tab" data-phase="conversar">💬 Conversar</button>
+    <button type="button" role="tab" data-phase="investigar">🔎 Investigar</button>
+    <button type="button" role="tab" data-phase="decidir">🧭 Decidir</button>
+    <button type="button" role="tab" data-phase="aprender">🎓 Aprender</button>
+  </nav>
+  <div id="ch-body"></div>
 </section>
 
-<section class="sheet tall" id="decide-sheet" hidden role="dialog" aria-modal="true">
-  <div class="sheet-head"><span class="sheet-tag">Sua decisão</span><button type="button" class="sheet-x" data-close aria-label="Fechar">✕</button></div>
-  <h3 id="decide-title"></h3>
-  <p class="sheet-sub">Com base nas pistas que você coletou, qual é a melhor abordagem?</p>
-  <div id="options"></div>
+<!-- Apresentador -->
+<aside id="presenter-panel" hidden aria-label="Painel do apresentador">
+  <div class="pp-head">
+    <h2>🎤 Apresentador</h2>
+    <button type="button" id="pp-exit" class="chip-btn">Sair</button>
+  </div>
+  <div class="pp-toggles">
+    <label class="switch-row"><span>Sem pontos</span><input type="checkbox" id="pp-nopoints" checked><span class="switch"></span></label>
+    <label class="switch-row"><span>Evoluída (21/21)</span><input type="checkbox" id="pp-evolved"><span class="switch"></span></label>
+  </div>
+  <div id="pp-floors"></div>
+  <p id="pp-talk" hidden></p>
+  <div class="pp-keys">
+    <p><kbd>R</kbd> Revelar · <kbd>A</kbd> Arquitetura · <kbd>D</kbd> Alternativas</p>
+    <p><kbd>Z</kbd> Reiniciar · <kbd>B</kbd> Prédio · <kbd>F</kbd> Tela cheia</p>
+  </div>
+</aside>
+
+<!-- Engrenagem -->
+<div class="backdrop" id="gear-backdrop" hidden></div>
+<section id="gear" class="modal" hidden role="dialog" aria-modal="true" aria-label="Progresso e configurações">
+  <div class="modal-head">
+    <nav id="gear-tabs" role="tablist">
+      <button type="button" role="tab" data-tab="progresso">🏅 Progresso</button>
+      <button type="button" role="tab" data-tab="config">⚙️ Configurações</button>
+      <button type="button" role="tab" data-tab="como">❓ Como jogar</button>
+    </nav>
+    <button type="button" class="sheet-x" id="gear-close" aria-label="Fechar">✕</button>
+  </div>
+  <div id="gear-body"></div>
 </section>
 
-<section class="sheet tall" id="feedback-sheet" hidden role="dialog" aria-modal="true">
-  <div class="sheet-head"><span class="sheet-tag" id="fb-tag"></span></div>
-  <h3 id="fb-title"></h3>
-  <p id="fb-text"></p>
-  <p id="fb-score"></p>
-  <h4 class="arch-title">Como a solução funciona</h4>
-  <div id="arch-flow"></div>
-  <button type="button" class="primary" id="btn-fb-continue">Continuar</button>
+<!-- Missão cumprida -->
+<section id="mission" class="modal center" hidden role="dialog" aria-modal="true">
+  <div class="mission-icon" id="mission-icon">🏅</div>
+  <h2>Missão cumprida!</h2>
+  <p id="mission-text"></p>
+  <p class="mission-ach" id="mission-ach"></p>
+  <button type="button" class="btn-primary big" id="mission-continue">Continuar</button>
 </section>
 
-<section class="sheet tall" id="notebook-sheet" hidden role="dialog" aria-modal="true">
-  <div class="sheet-head"><span class="sheet-tag">📓 Caderno de investigação</span><button type="button" class="sheet-x" data-close aria-label="Fechar">✕</button></div>
-  <div id="notebook-body"></div>
-</section>
-
-<section class="sheet tall" id="presenter-sheet" hidden role="dialog" aria-modal="true">
-  <div class="sheet-head"><span class="sheet-tag">🎤 Modo apresentador</span><button type="button" class="sheet-x" data-close aria-label="Fechar">✕</button></div>
-  <div id="presenter-body"></div>
-  <p class="sheet-sub">Atalho: tecla <b>P</b> abre e fecha este painel. Feito para conduzir workshop sem entregar a resposta na tela do jogo.</p>
-</section>
-
-<section class="sheet" id="badge-sheet" hidden role="dialog" aria-modal="true">
-  <div class="badge-big" id="badge-icon"></div>
-  <h3 id="badge-title"></h3>
-  <p id="badge-text"></p>
-  <button type="button" class="primary" id="btn-badge-continue">Continuar</button>
-</section>
-
-<section class="sheet tall" id="final-sheet" hidden role="dialog" aria-modal="true">
-  <div class="badge-big">🏆</div>
-  <h3>Prédio inteiro investigado!</h3>
-  <p id="final-text"></p>
-  <div id="final-badges"></div>
-  <button type="button" class="primary" id="btn-again">Jogar de novo</button>
-  <button type="button" class="ghost" data-close>Ver o prédio</button>
+<!-- Final -->
+<section id="final" hidden>
+  <div class="final-card">
+    <div class="mission-icon">🏆</div>
+    <h2>Empresa transformada!</h2>
+    <p id="final-summary"></p>
+    <div id="final-stats"></div>
+    <button type="button" class="btn-primary big" id="final-see">Ver a empresa transformada</button>
+    <button type="button" class="btn-secondary big" id="final-ach">Ver conquistas</button>
+    <button type="button" class="btn-ghost big" id="final-again">Jogar novamente</button>
+  </div>
 </section>
 
 <script>
@@ -146,5 +173,6 @@ setTimeout(function(){
 </script>
 <script src="data.js"></script>
 <script src="game.js"></script>
+<script type="module" src="world3d.js"></script>
 </body>
 </html>
